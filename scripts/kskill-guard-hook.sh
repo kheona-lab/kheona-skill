@@ -74,9 +74,13 @@ case "${1:-}" in
       d=${d/#\~/$HOME}; r=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) || continue
       s=$(self_of "$r"); grep -qixF "$s" <<<"$guarded" && { target=$s; clone=$r; }
     done
-    # Or it names a guarded repository (exactly: not a longer name that starts the same).
+    # Or it names a guarded repository as the write's target (exactly: not a longer name that starts the same):
+    # `-R`/`--repo <name>`, a gh api path `repos/<name>`, or a push URL. A name that is only text in the command (a sed
+    # replacement, a body that mentions it) does not make the guarded repository the target.
     while read -r g; do
-      [ -n "$g" ] && grep -qiE "(^|[^A-Za-z0-9_.-])${g//./\\.}([^A-Za-z0-9_.-]|$)" <<<"$cmd" && target=$g
+      [ -n "$g" ] || continue
+      e=${g//./\\.} end='([^A-Za-z0-9_.-]|$)'
+      grep -qiE "(^|[ =])(-R|--repo)[ =][\"']?$e$end|(^|[^A-Za-z0-9_.-])repos/$e$end|git( -C [^ ]+)? push( [^ ]+)* [^ ]*github\.com[/:]$e(\.git)?$end" <<<"$scoped" && target=$g
     done <<<"$guarded"
     [ -n "$target" ] || exit 0
     T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
