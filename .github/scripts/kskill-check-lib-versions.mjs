@@ -13,13 +13,13 @@
 // installed trees after the root install compares nothing and always passes. The lockfiles are what `npm ci`
 // installs from, so they are the versions that will run, and the check needs no install at all.
 //
-// Usage, from the repository root: node .github/scripts/kskill-check-lib-versions.mjs [lib path, default submodules/lib]
+// Usage, from the repository root: node .github/scripts/kskill-check-lib-versions.mjs [lib path, default LIB_PATH, else submodules/keel, else submodules/lib]
 // Exit 0: all shared packages agree. Exit 1: a list of mismatches and the fix.
 // Exit 2: precondition failed (a lockfile is missing, or nothing was compared).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const LIB = process.argv[2] ?? 'submodules/lib';
+const LIB = process.argv[2] || process.env.LIB_PATH || (existsSync('submodules/keel/package.json') ? 'submodules/keel' : 'submodules/lib');
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 

@@ -15,10 +15,11 @@
 // - A package lib takes from git, a URL or a path (kheona-skill's shared configs: `github:owner/kheona-skill#<sha>`)
 //   has no registry version to align on: left alone, the project keeps its own reference (Renovate moves it).
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const LIB = 'submodules/lib';
+// The library submodule: LIB_PATH (the inbox sets it), else submodules/keel, else submodules/lib (its path before keel).
+const LIB = process.env.LIB_PATH || (existsSync('submodules/keel/package.json') ? 'submodules/keel' : 'submodules/lib');
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
