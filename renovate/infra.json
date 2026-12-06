@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "The Kheona policy for a role: infra repository (Terraform under terraform/, Kubernetes manifests under eks/<namespace>/): applying is manual (terraform apply, kubectl apply), so nothing merges automatically (renovate/no-automerge). Third-party images, Terraform providers and modules get the weekly minor/patch PR, majors the draft; the cert-manager and ingress-nginx release manifests a draft each, to be replaced by the release's file; the apps' own images, whose tags the deploy pipelines write, are never touched. End of support (the EKS version, the manifests, the AWS provider's major) is map rule kskill-rules.infra.support (doctor/support.mjs), not Renovate's.",
   "extends": [
-    "github>GuillaumeDerivery/kheona-skill//renovate/no-automerge"
+    "github>kheona-lab/kheona-skill//renovate/no-automerge"
   ],
   "kubernetes": {
     "description": "Renovate's kubernetes manager has no default file pattern: every manifest under eks/ (backup/ and other copies are not applied, so not updated).",

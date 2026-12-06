@@ -105,7 +105,7 @@ infra() {
     if (!m.managerFilePatterns.some(f => re(f).test(process.env.NAME))) { console.log("-"); process.exit(0); }
     console.log(m.matchStrings.map(s => new RegExp(s, "g")).flatMap(r => [...process.env.CONTENT.matchAll(r)]).map(x => x.groups.currentValue).join(","));'
 }
-check "infra: extends no-automerge (applying is manual)"       "$(jq -c .extends "$I")" '["github>GuillaumeDerivery/kheona-skill//renovate/no-automerge"]'
+check "infra: extends no-automerge (applying is manual)"       "$(jq -c .extends "$I")" '["github>kheona-lab/kheona-skill//renovate/no-automerge"]'
 check "infra: the kubernetes manager reads eks/ only"          "$(PRESET="$I" node -e 'const p=require(process.env.PRESET);const re=s=>new RegExp(s.slice(1,s.lastIndexOf("/")));console.log(["eks/vault/deployments/v.yaml","eks/gs/x.yml","backup/eks/link/a.yml","eks.yaml"].map(f=>p.kubernetes.managerFilePatterns.some(x=>re(x).test(f))).join(","))')" 'true,true,false,false'
 check "infra: cert-manager's version labels, quoted"           "$(infra 0 eks/cert-manager/cert-manager.yaml $'    app.kubernetes.io/version: "v1.19.1"\n    app.kubernetes.io/version: "v1.19.1"')" 'v1.19.1,v1.19.1'
 check "infra: ... only in its directory"                       "$(infra 0 eks/gs/x.yaml 'app.kubernetes.io/version: "v1.19.1"')" -
