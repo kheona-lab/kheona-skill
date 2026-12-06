@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.0](https://github.com/kheona-lab/kheona-skill/compare/v2.13.7...v2.14.0) (2026-12-06)
+
+
+### Features
+
+* **lib:** the library submodule may be submodules/keel ([#124](https://github.com/kheona-lab/kheona-skill/issues/124)) ([4a5a8dd](https://github.com/kheona-lab/kheona-skill/commit/4a5a8dde0985005c960399013e70884b1e637455))
+
 ## [2.13.7](https://github.com/kheona-lab/kheona-skill/compare/v2.13.6...v2.13.7) (2026-12-06)
 
 
