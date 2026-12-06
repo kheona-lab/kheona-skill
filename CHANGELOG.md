@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.7](https://github.com/kheona-lab/kheona-skill/compare/v2.13.6...v2.13.7) (2026-12-06)
+
+
+### Bug Fixes
+
+* **guard:** a repository named only as text is not the write's target ([#122](https://github.com/kheona-lab/kheona-skill/issues/122)) ([df516ba](https://github.com/kheona-lab/kheona-skill/commit/df516ba5a594b78b796c5f3a73c3f75ca6545821))
+
 ## [2.13.6](https://github.com/kheona-lab/kheona-skill/compare/v2.13.5...v2.13.6) (2026-12-06)
 
 
