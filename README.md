@@ -7,9 +7,9 @@
 
 **Shared CI, releases, delivery and repository automation for GitHub — built to work the same on GitHub Free.**
 
-[![CI](https://github.com/GuillaumeDerivery/kheona-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/GuillaumeDerivery/kheona-skill/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/GuillaumeDerivery/kheona-skill?sort=semver)](https://github.com/GuillaumeDerivery/kheona-skill/releases)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/GuillaumeDerivery/kheona-skill/badge)](https://scorecard.dev/viewer/?uri=github.com/GuillaumeDerivery/kheona-skill)
+[![CI](https://github.com/kheona-lab/kheona-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/kheona-lab/kheona-skill/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/kheona-lab/kheona-skill?sort=semver)](https://github.com/kheona-lab/kheona-skill/releases)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/kheona-lab/kheona-skill/badge)](https://scorecard.dev/viewer/?uri=github.com/kheona-lab/kheona-skill)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 
 [Get started](#-get-started) · [What you get](#-what-you-get) · [How a release flows](#-how-a-release-flows) · [Contributing](#-join-in)
@@ -130,7 +130,7 @@ git clone https://github.com/<owner>/kheona-skill ~/.claude/skills/kheona
 
 You're very welcome here, whether you're trying it on one repository, fixing a typo, or proposing a whole new stack.
 
-- **Questions, ideas and bugs:** [open an issue](https://github.com/GuillaumeDerivery/kheona-skill/issues/new/choose). A short first line that says it all helps us help you.
+- **Questions, ideas and bugs:** [open an issue](https://github.com/kheona-lab/kheona-skill/issues/new/choose). A short first line that says it all helps us help you.
 - **Pull requests:** see [CONTRIBUTING.md](CONTRIBUTING.md). Run `bash test/run-all.sh` before you push.
 - **Be kind:** we follow the [Contributor Covenant](CODE_OF_CONDUCT.md).
 - **Security:** please report a vulnerability privately, as [SECURITY.md](SECURITY.md) explains, never in a public issue.

@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "The Kheona policy where a merge to the default branch deploys production (.kheona.json workflows.automerge.enabled false): nothing merges automatically.",
   "extends": [
-    "github>GuillaumeDerivery/kheona-skill//renovate/default"
+    "github>kheona-lab/kheona-skill//renovate/default"
   ],
   "lockFileMaintenance": {
     "automerge": false,
