@@ -34,7 +34,7 @@
 #                                            coverageCheck=coverage:check. A missing script fails, naming the key.
 #   env             object  {}               extra environment for every step (e.g. NPM_CONFIG_IGNORE_SCRIPTS).
 #   mongoDownload   boolean true             MONGOMS_RUNTIME_DOWNLOAD for the tests: the runner has no mongod.
-#   libPath         string  "submodules/lib" the lib submodule, installed and built first when .gitmodules has it.
+#   libPath         string  "submodules/keel", else "submodules/lib": the lib submodule, installed and built first when .gitmodules has it.
 #   runOnPush       boolean true             retired, accepted and ignored: there is no standalone push run left
 #                                            (kskill-main.yml calls this gate once per push).
 #   timeoutMinutes  integer 30               timeout of "Check, build and test".

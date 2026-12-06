@@ -19,4 +19,7 @@ lock '{"express":"5.2.0","kheona-skill":"1.0.3"}' > "$T/package-lock.json"
 check "a registry package at another version fails" "$(run)" 'express: this project 5\.2\.0, lib 5\.3\.0.*rc=1'
 lock '{"kheona-skill":"1.0.3"}' > "$T/package-lock.json"
 check "only git dependencies shared: nothing compared, refused" "$(run)" 'nothing was compared.*rc=2'
+mv "$T/submodules/lib" "$T/submodules/keel"
+lock '{"express":"5.2.0","kheona-skill":"1.0.3"}' > "$T/package-lock.json"
+check "submodules/keel is the default when it exists" "$(run)" 'express: this project 5\.2\.0, lib 5\.3\.0.*rc=1'
 echo "lib-versions: $pass passed, $failed failed"; [ "$failed" = 0 ]

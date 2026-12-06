@@ -15,6 +15,8 @@
 #   uses-lib <owner/name>
 #                        exit 0 when a submodule is that repository or one of the same name under this repository's
 #                        own owner (that organisation's fork of the library), else 1
+#   lib-path             the library submodule's path: submodules/keel when it is one, else submodules/lib (its path
+#                        before the library was named keel); exit 1 when neither is a submodule
 #   pin                  after `git submodule sync`, in a checkout: writes the absolute https://github.com/<o>/<n>.git
 #                        of every relative URL into .git/config (submodule.<name>.url), so the clone does not depend on
 #                        what `origin` is; never touches .gitmodules. No token is written: credentials come from the
@@ -102,6 +104,10 @@ case "$cmd" in
       fi
     done < <(entries)
     exit 1 ;;
+  lib-path)
+    paths=$(entries | cut -f2)
+    for p in submodules/keel submodules/lib; do grep -qxF "$p" <<<"$paths" && { echo "$p"; exit 0; }; done
+    exit 1 ;;
   pin)
     while IFS=$'\t' read -r name _ url; do
       case "$url" in ./* | ../*) ;; *) continue ;; esac
@@ -110,5 +116,5 @@ case "$cmd" in
       git config "submodule.$name.url" "${KSKILL_GIT_BASE:-https://github.com/}$repo.git"
       echo "Submodule $name: $url is $repo."
     done < <(entries) ;;
-  *) echo "usage: kskill-gitmodules.sh [--file F] [--self owner/name] list|path-of|repo-of|uses|uses-lib|pin [arg]" >&2; exit 64 ;;
+  *) echo "usage: kskill-gitmodules.sh [--file F] [--self owner/name] list|path-of|repo-of|lib-path|uses|uses-lib|pin [arg]" >&2; exit 64 ;;
 esac

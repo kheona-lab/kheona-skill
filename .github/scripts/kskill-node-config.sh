@@ -55,7 +55,10 @@ rel_path() { # rel_path <value> <label>: a relative path inside the repository
 has_script() { jq -e --arg s "$1" '(.scripts // {})[$s] | type == "string"' package.json > /dev/null; }
 
 # Shared by both modes (read from workflows.ci): the lib submodule, extra environment, MongoDB download.
-lib_path="$(get "$ci" libPath string submodules/lib workflows.ci)"
+# The default: submodules/keel when it is a submodule, else submodules/lib (its path before the library was named keel).
+default_lib=submodules/lib
+if [ -f .gitmodules ] && git config --file .gitmodules --get-regexp '^submodule\..*\.path$' | awk '{print $2}' | grep -qxF submodules/keel; then default_lib=submodules/keel; fi
+lib_path="$(get "$ci" libPath string "$default_lib" workflows.ci)"
 rel_path "$lib_path" workflows.ci.libPath
 submodules=false
 has_lib=false

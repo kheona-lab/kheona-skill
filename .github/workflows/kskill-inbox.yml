@@ -48,7 +48,7 @@ env:
 
 jobs:
   # ---- bump-lib (was kskill-bump-lib.yml) ------------------------------------------------------------------------------
-  # moves submodules/lib to a lib release and opens a PR (Renovate leaves the submodule and the packages lib names to it).
+  # moves submodules/keel (or submodules/lib) to a lib release and opens a PR (Renovate leaves the submodule and the packages lib names to it).
   # Runs on lib's `repository_dispatch` `lib-released` (payload `tag`) and by hand; without a payload it takes lib's
   # latest release. No schedule: lib's notice is the only path, and the Kheona doctor is the safety net (a notice lost
   # before this file existed or while Actions were off shows as a map rule, whose remedy dispatches this job).
@@ -173,9 +173,10 @@ jobs:
           if [ "$tests_optional" = true ]; then echo "test=npm test --if-present" >> "$GITHUB_OUTPUT"; else echo "test=npm test" >> "$GITHUB_OUTPUT"; fi
           if [ "$ignore_scripts" = true ]; then echo "NPM_CONFIG_IGNORE_SCRIPTS=true" >> "$GITHUB_ENV"; fi
           [ -f .nvmrc ] || fail "no .nvmrc: the Node version is read from it."
-          if ! git config --file .gitmodules --get submodule.submodules/lib.url >/dev/null 2>&1; then
-            fail "no submodules/lib in .gitmodules: this job bumps that submodule."
-          fi
+          # The library submodule: submodules/keel, else submodules/lib (its path before the library was named keel).
+          lib_path=$(bash "$KSKILL_HOME/.github/scripts/kskill-gitmodules.sh" lib-path) ||
+            fail "no submodules/keel or submodules/lib in .gitmodules: this job bumps that submodule."
+          echo "LIB_PATH=$lib_path" >> "$GITHUB_ENV"
 
       # Each token stays in this runner's global git config, for its own URL: this repository's (the push) and the
       # lib's (read-only). .gitmodules is never rewritten, so no tracked file can carry one.
@@ -186,8 +187,8 @@ jobs:
         run: |
           git config --global url."https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}".insteadOf "https://github.com/${GITHUB_REPOSITORY}"
           # SSH, HTTPS or relative (../lib.git: this organisation's library, resolved against GITHUB_REPOSITORY).
-          lib="$(bash "$KSKILL_HOME/.github/scripts/kskill-gitmodules.sh" repo-of submodules/lib)" ||
-            { echo "::error::submodules/lib is not a GitHub repository (.gitmodules)."; exit 1; }
+          lib="$(bash "$KSKILL_HOME/.github/scripts/kskill-gitmodules.sh" repo-of "$LIB_PATH")" ||
+            { echo "::error::$LIB_PATH is not a GitHub repository (.gitmodules)."; exit 1; }
           git config --global url."https://x-access-token:${TOKEN}@github.com/${lib}".insteadOf "git@github.com:${lib}"
           git config --global --add url."https://x-access-token:${TOKEN}@github.com/${lib}".insteadOf "https://github.com/${lib}"
           git submodule sync --recursive
@@ -202,10 +203,10 @@ jobs:
           DISPATCHED_TAG: ${{ github.event.client_payload.tag }}
           DISPATCHED_REPO: ${{ github.event.client_payload.repository }}
         run: |
-          repo="$(bash "$KSKILL_HOME/.github/scripts/kskill-gitmodules.sh" repo-of submodules/lib)"
+          repo="$(bash "$KSKILL_HOME/.github/scripts/kskill-gitmodules.sh" repo-of "$LIB_PATH")"
           # A notice names the library it comes from: this organisation's (its fork, or the parent under the same owner).
           if [ -n "$DISPATCHED_REPO" ] && [ "$(tr '[:upper:]' '[:lower:]' <<<"$DISPATCHED_REPO")" != "$(tr '[:upper:]' '[:lower:]' <<<"$repo")" ]; then
-            echo "::error::The notice is from $DISPATCHED_REPO, but submodules/lib is $repo: not bumped."; exit 1
+            echo "::error::The notice is from $DISPATCHED_REPO, but $LIB_PATH is $repo: not bumped."; exit 1
           fi
           tag="$DISPATCHED_TAG"
           if [ -z "$tag" ]; then
@@ -213,22 +214,22 @@ jobs:
           fi
           # A library fork has its parent's tags and no GitHub release: its highest lib-vX.Y.Z tag.
           if [ -z "$tag" ]; then
-            tag="$(git -C submodules/lib ls-remote --tags --refs origin 'lib-v*' | sed 's#.*refs/tags/##' | grep -E '^lib-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            tag="$(git -C "$LIB_PATH" ls-remote --tags --refs origin 'lib-v*' | sed 's#.*refs/tags/##' | grep -E '^lib-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
           fi
           if ! printf '%s' "$tag" | grep -Eq '^lib-v[0-9]+\.[0-9]+\.[0-9]+$'; then echo "::error::Unexpected release tag [$tag]"; exit 1; fi
-          git -C submodules/lib fetch --quiet --tags origin
-          from="$(git -C submodules/lib describe --tags --exact-match HEAD 2>/dev/null || echo unknown)"
+          git -C "$LIB_PATH" fetch --quiet --tags origin
+          from="$(git -C "$LIB_PATH" describe --tags --exact-match HEAD 2>/dev/null || echo unknown)"
           {
             echo "tag=$tag"; echo "repo=$repo"; echo "from=$from"
             # Only a known previous release on the same major counts as non-breaking.
             if [ "${from%%.*}" = "${tag%%.*}" ]; then echo "same_major=true"; else echo "same_major=false"; fi
           } >> "$GITHUB_OUTPUT"
-          if [ "$(git -C submodules/lib rev-parse HEAD)" = "$(git -C submodules/lib rev-parse "$tag^{commit}")" ]; then
-            echo "submodules/lib is already at $tag." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$(git -C "$LIB_PATH" rev-parse HEAD)" = "$(git -C "$LIB_PATH" rev-parse "$tag^{commit}")" ]; then
+            echo "$LIB_PATH is already at $tag." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            git -C submodules/lib checkout --quiet "$tag"
-            echo "Moving submodules/lib from $from to $tag." | tee -a "$GITHUB_STEP_SUMMARY"
+            git -C "$LIB_PATH" checkout --quiet "$tag"
+            echo "Moving $LIB_PATH from $from to $tag." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Set up Node
@@ -240,7 +241,7 @@ jobs:
 
       - name: Install and build lib
         if: steps.release.outputs.current != 'true'
-        working-directory: submodules/lib
+        working-directory: ${{ env.LIB_PATH }}
         run: npm ci && npm run build
 
       - name: Align the packages shared with lib
@@ -286,11 +287,11 @@ jobs:
           github_token: ${{ github.token }}
           claude_args: '--allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm run build),Bash(${{ steps.config.outputs.test }}),Bash(npx tsc:*)"'
           prompt: |
-            submodules/lib was moved from ${{ steps.release.outputs.from }} to ${{ steps.release.outputs.tag }} and `npm run build && ${{ steps.config.outputs.test }}` now fails.
-            The log tail is in ${{ runner.temp }}/verify.log. What changed in lib is in submodules/lib/CHANGELOG.md,
-            submodules/lib/docs/history.md ("Breaking changes") and submodules/lib/docs/.
+            ${{ env.LIB_PATH }} was moved from ${{ steps.release.outputs.from }} to ${{ steps.release.outputs.tag }} and `npm run build && ${{ steps.config.outputs.test }}` now fails.
+            The log tail is in ${{ runner.temp }}/verify.log. What changed in lib is in ${{ env.LIB_PATH }}/CHANGELOG.md,
+            ${{ env.LIB_PATH }}/docs/history.md ("Breaking changes") and ${{ env.LIB_PATH }}/docs/.
             Change this project's code (src/, tests/, config) so the build and the tests pass again with the new lib.
-            Do not modify submodules/lib, package.json, package-lock.json or anything under .github/, and do not
+            Do not modify ${{ env.LIB_PATH }}, package.json, package-lock.json or anything under .github/, and do not
             weaken or delete tests. Follow this repository's CLAUDE.md. Update its documentation where the change
             makes it inaccurate.
 
@@ -325,7 +326,7 @@ jobs:
           passed="$FIRST"; adapted=false
           if [ "$FIRST" != "true" ] && [ "$SECOND" = "true" ]; then passed=true; adapted=true; fi
           {
-            echo "Moves \`submodules/lib\` from \`$FROM\` to [\`$TAG\`](https://github.com/$LIB_REPO/releases/tag/$TAG) and aligns the packages shared with lib on its versions."
+            echo "Moves \`$LIB_PATH\` from \`$FROM\` to [\`$TAG\`](https://github.com/$LIB_REPO/releases/tag/$TAG) and aligns the packages shared with lib on its versions."
             echo
             if [ "$adapted" = "true" ]; then
               echo "The release broke the build or tests; **Claude Code adapted this project** and they now pass. Review its changes."
