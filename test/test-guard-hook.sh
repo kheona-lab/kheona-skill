@@ -46,6 +46,10 @@ hook() { jq -n --arg c "$1" --arg d "${2:-$T}" '{tool_name: "Bash", tool_input: 
 check "claude: unrelated command, silent" "$(hook 'ls -la')" '^$'
 check "claude: another repository, silent" "$(hook 'gh pr create --repo owner/other --title "SecretCorp"')" '^$'
 check "claude: a longer name that starts the same, silent" "$(hook 'gh pr create --repo owner/kheona-skill-next --title "SecretCorp"')" '^$'
+check "claude: another repository's PR body that mentions the guarded one, silent" "$(hook "gh pr create --repo owner/other --title SecretCorp --body 'see owner/kheona-skill'")" '^$'
+git init -q "$T/o"; git -C "$T/o" remote add origin https://github.com/owner/other.git
+check "claude: a commit in another clone whose command text names the guarded one, silent" "$(hook "sed -i '' 's#a#owner/kheona-skill#' f && git commit -qam 'SecretCorp note'" "$T/o")" '^$'
+check "claude: a push to the guarded repository's URL is checked" "$(hook "git commit -qm SecretCorp && git push https://github.com/owner/kheona-skill.git HEAD" "$T/o" | jq -r .hookSpecificOutput.permissionDecision)" '^deny$'
 out=$(hook 'gh pr create --repo owner/kheona-skill --title "fix: SecretCorp"')
 check "claude: a PR title on the guarded repository is denied" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$out")" '^deny$'
 check "... the term is never printed" "$( [[ $out == *ecret* ]] && echo leaked || echo clean )" '^clean$'
