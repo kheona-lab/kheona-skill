@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.6](https://github.com/kheona-lab/kheona-skill/compare/v2.13.5...v2.13.6) (2026-12-06)
+
+
+### Bug Fixes
+
+* callers and presets name the kheona-lab organisation ([#120](https://github.com/kheona-lab/kheona-skill/issues/120)) ([5b0ae41](https://github.com/kheona-lab/kheona-skill/commit/5b0ae4106cb9f8cfb926c632c50d75bc21bae212))
+
 ## [2.13.5](https://github.com/kheona-lab/kheona-skill/compare/v2.13.4...v2.13.5) (2026-12-06)
 
 
