@@ -39,11 +39,12 @@
 // infrastructure, data) closes the same way once the Sentry issue has gone <d> days without an event: such a fix lands
 // without a release or a PR, so nothing else would close the issue.
 // Recurring UNVERIFIED issues get looked at again. An open GitHub issue whose root cause says UNVERIFIED, with no open PR
-// naming it, whose Sentry event count is above the one its first line recorded, is `recurring` (by growth, at most
+// naming it, whose Sentry event count is above the one its Sentry line recorded, is `recurring` (by growth, at most
 // MAX_INVESTIGATE, default 2, each with its latest event): the triage investigates it in the code this run.
 // Every Sentry issue is a bug. Each open GitHub issue of this repository that names a Sentry issue carries the label
-// `bug` (created if missing, never edited): the triage files it so, and collect adds it where it is missing. `labelled`
-// lists each one added.
+// `bug` (created if missing, never edited): the triage files it so, and collect adds it where it is missing. One whose
+// body opens with a `Waiting on:` line (no code fix: the action a person must take) carries `waiting` too, the label
+// the map's "Needs you" reads with that line. `labelled` lists each label added.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -54,14 +55,18 @@ const PAGE = 100;
 const MAX_PAGES = 20;
 const DEFERRED = 'sentry: fix deferred';
 const BUG = { name: 'bug', color: 'd73a4a', description: "Something isn't working" };
+const WAITING = { name: 'waiting', color: 'FBCA04', description: 'Waiting on something outside this repo — the issue says what' };
 // `Waiting on: no recurrence in 3 releases, then close` on a line of its own.
 // `Waiting on: no recurrence in 3 releases, then close` or `... in 7 days, then close` on a line of its own.
 const QUIET = /^\s*Waiting on: no recurrence in (\d+) (releases?|days?), then close\.?\s*$/im;
 const DAY = 86400000;
-// The triage's first line: "Sentry: [<shortId>](<url>) — <users> users / <events> events, ...".
+// The triage's Sentry line: "Sentry: [<shortId>](<url>) — <users> users / <events> events, ...", the body's first line,
+// or its second under a `Waiting on:` line.
 const COUNTS = /(\d+) users? \/ (\d+) events?/;
 const UNVERIFIED = /root cause[^A-Za-z0-9]{0,12}UNVERIFIED/i;
-const firstLine = (text) => (text.split('\n')[1] || '');
+// `text` is the title, then the body.
+const sentryLine = (text) => text.split('\n').slice(1).find((l) => /^\s*Sentry:/.test(l)) || '';
+const waitsFirst = (text) => /^\s*(?:\*\*)?Waiting on:/i.test(text.split('\n').slice(1).find((l) => l.trim()) || '');
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
 
 class SentryError extends Error { constructor(status, path) { super(`Sentry answered HTTP ${status} for ${path}`); this.status = status; } }
@@ -170,7 +175,7 @@ async function collect() {
     writeFileSync(file, JSON.stringify(out, null, 2));
     const n = out.priority.length;
     const done2 = (op) => out.reconciled.filter((r) => r.op === op).length;
-    console.log(out.status === 'collected' ? `Sentry ${org}/${project}: ${out.issues.length} unresolved issue(s), ${n} that no GitHub issue names yet, ${out.fixQueue.length} waiting for a fix PR, ${out.recurring.length} recurring unverified, ${out.quiet.filter((q) => q.op === 'closed').length} closed as quiet, ${out.labelled.filter((l) => l.op === 'labelled').length} labelled bug; in Sentry ${done2('resolved')} resolved, ${done2('ignored')} ignored${out.writeStatus ? ` (${out.writeStatus}: SENTRY_AUTH_TOKEN needs event:write)` : ''}`
+    console.log(out.status === 'collected' ? `Sentry ${org}/${project}: ${out.issues.length} unresolved issue(s), ${n} that no GitHub issue names yet, ${out.fixQueue.length} waiting for a fix PR, ${out.recurring.length} recurring unverified, ${out.quiet.filter((q) => q.op === 'closed').length} closed as quiet, ${out.labelled.filter((l) => l.op === 'labelled' && l.label === 'bug').length} labelled bug, ${out.labelled.filter((l) => l.op === 'labelled' && l.label === 'waiting').length} waiting; in Sentry ${done2('resolved')} resolved, ${done2('ignored')} ignored${out.writeStatus ? ` (${out.writeStatus}: SENTRY_AUTH_TOKEN needs event:write)` : ''}`
       : `Sentry ${org || '?'}/${project || '?'}: ${out.status}${out.error ? `: ${out.error}` : ''}${out.missing ? ` (${out.missing.join(', ')})` : ''}`);
   };
   const missing = Object.entries({ SENTRY_ORG: org, SENTRY_PROJECT: project, SENTRY_AUTH_TOKEN: token }).filter(([, v]) => !v).map(([k]) => k);
@@ -223,7 +228,7 @@ async function collect() {
   }
   await quiet(out, region, token, org, project);
   await recurring(out, region, token, org);
-  bugLabel(out);
+  addLabels(out);
   out.fixQueue.sort((a, b) => b.users - a.users || b.events - a.events || a.shortId.localeCompare(b.shortId));
   out.priority = out.issues.filter((i) => !i.known.length || i.regressed)
     .map((i) => ({ shortId: i.shortId, users: i.users, events: i.events, url: i.url, ...(i.regressed ? { regressed: true } : {}) }))
@@ -283,7 +288,7 @@ async function recurring(out, region, token, org) {
     for (const k of (i.known || []).filter((x) => !x.pr && x.state === 'open' && !closedNow.has(x.url))) {
       const labels = k.labels || [];
       if (labels.includes('sentry-noise') || labels.includes(DEFERRED) || !UNVERIFIED.test(k.text || '')) continue;
-      const m = firstLine(k.text || '').match(COUNTS);
+      const m = sentryLine(k.text || '').match(COUNTS);
       if (!m || i.events <= Number(m[2])) continue;
       found.push({ shortId: i.shortId, url: i.url, users: i.users, events: i.events, before: Number(m[2]), issue: k.url, repo: k.repo, n: k.n, id: i.id });
       break;
@@ -297,24 +302,31 @@ async function recurring(out, region, token, org) {
   }
 }
 
-// Every open issue of this repository that names a Sentry issue gets the label `bug` if it lacks it (not the parent's:
-// a shared fix's issue there names no Sentry issue).
-function bugLabel(out) {
+// Every open issue of this repository that names a Sentry issue gets the label `bug` if it lacks it, and `waiting` when
+// its body opens with a `Waiting on:` line (not the parent's: a shared fix's issue there names no Sentry issue).
+function addLabels(out) {
   const closedNow = new Set(out.quiet.filter((q) => q.op === 'closed').map((q) => q.issue));
-  const todo = new Map();
+  const todo = [];
+  const seen = new Set();
   for (const i of out.issues) {
-    for (const k of (i.known || []).filter((x) => !x.pr && x.state === 'open' && x.repo === out.repo && !closedNow.has(x.url) && !(x.labels || []).includes(BUG.name))) {
-      if (!todo.has(k.url)) todo.set(k.url, { shortId: i.shortId, issue: k.url, repo: k.repo, n: k.n });
+    for (const k of (i.known || []).filter((x) => !x.pr && x.state === 'open' && x.repo === out.repo && !closedNow.has(x.url))) {
+      for (const want of [BUG, ...(waitsFirst(k.text || '') ? [WAITING] : [])]) {
+        if ((k.labels || []).includes(want.name) || seen.has(`${k.url} ${want.name}`)) continue;
+        seen.add(`${k.url} ${want.name}`);
+        todo.push({ shortId: i.shortId, issue: k.url, repo: k.repo, n: k.n, label: want });
+      }
     }
   }
-  if (!todo.size) return;
-  try { gh(['label', 'create', BUG.name, '-R', out.repo, '--color', BUG.color, '--description', BUG.description]); } catch { /* already there */ }
-  for (const t of todo.values()) {
+  for (const want of [BUG, WAITING].filter((w) => todo.some((t) => t.label === w))) {
+    try { gh(['label', 'create', want.name, '-R', out.repo, '--color', want.color, '--description', want.description]); } catch { /* already there */ }
+  }
+  for (const t of todo) {
+    const rec = { shortId: t.shortId, issue: t.issue, label: t.label.name };
     try {
-      gh(['issue', 'edit', String(t.n), '-R', t.repo, '--add-label', BUG.name]);
-      out.labelled.push({ shortId: t.shortId, issue: t.issue, op: 'labelled' });
+      gh(['issue', 'edit', String(t.n), '-R', t.repo, '--add-label', t.label.name]);
+      out.labelled.push({ ...rec, op: 'labelled' });
     } catch (e) {
-      out.labelled.push({ shortId: t.shortId, issue: t.issue, op: 'failed', error: String(e.stderr || e.message).trim().split('\n')[0] });
+      out.labelled.push({ ...rec, op: 'failed', error: String(e.stderr || e.message).trim().split('\n')[0] });
     }
   }
 }
