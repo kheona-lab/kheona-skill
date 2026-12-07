@@ -9,15 +9,16 @@
 # every push to main (kskill-main.yml) and as the first job of the delivery (workflow_call), so nothing ships from an
 # unverified commit; on demand too. Never publishes anything: it is
 # reachable from a feature branch. The repository check is its first step after the checkout.
-# Once per tree (kskill-tested-tree.sh): a push to the default branch whose tree a green `Kheona Skill · PR` run tested
-# skips every step after its first ones; a version tag (the delivery's gate) and dispatches always run in full.
+# Once per tree (kskill-tested-tree.sh): a push to the default branch or of a version tag whose tree a green `Kheona Skill · PR` run tested
+# skips every step after its first ones, as does release-please's version-only release PR (its base's tree); a
+# dispatch always runs in full.
 # Order : install from the lockfile, Android toolchain, format, analyze, repository
 # checks, local packages, tests, then the OSV scan of the lockfiles (a warning, never a failure here; on a PR
 # only when it changes a pubspec.lock or an osv-scanner.toml).
 # Coverage is collected and uploaded, never gated : no lcov, no percentage, no floor. The Flutter version is read from .fvmrc / pubspec.yaml (kskill-flutter-version.sh).
 # iOS Swift packages: Verify fails when ios/ tracks more than one Package.resolved and they differ (Xcode reads the
-# workspace's; a stale copy crashes its package resolution). On a pull request that changes pubspec.yaml,
-# pubspec.lock or anything under ios/, `iOS packages` (macOS, the delivery's Xcode) runs the resolution the iOS
+# workspace's; a stale copy crashes its package resolution). On a pull request that changes pubspec.yaml (beyond its
+# `version:` line: a release PR's bump resolves nothing), pubspec.lock or anything under ios/, `iOS packages` (macOS, the delivery's Xcode) runs the resolution the iOS
 # delivery runs and fails if Xcode fails or rewrites a committed Package.resolved: the Linux gate builds no iOS, so a
 # dependency bump could otherwise pass every check and break only the TestFlight lane.
 #
@@ -97,7 +98,7 @@ jobs:
 
       # once per tree: a pull_request run records the tree it tests; a push to the default branch whose tree a
       # green Kheona Skill · PR run already tested skips the rest of this gate (kskill-tested-tree.sh says exactly when;
-      # never on a tag, never when unsure).
+      # a version tag on the default branch and release-please's version-only release PR too; never when unsure).
       - name: Record the tested tree
         id: tree
         if: github.event_name == 'pull_request'
@@ -114,12 +115,13 @@ jobs:
 
       - name: Look for a green PR run of this tree
         id: reuse
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" find
 
       # every caller as this version expects it, every other workflow declared.
@@ -157,7 +159,6 @@ jobs:
       # bootstrap or established; a store release (the delivery's gate on a version tag) refuses bootstrap.
       - name: Read the phase
         id: phase
-        if: steps.reuse.outputs.reused != 'true'
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then bash "$KSKILL_HOME/.github/scripts/kskill-phase.sh" --ship; else bash "$KSKILL_HOME/.github/scripts/kskill-phase.sh"; fi
 
@@ -378,6 +379,9 @@ jobs:
       run: ${{ steps.plan.outputs.run }}
       xcode: ${{ steps.plan.outputs.xcode }}
     steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -408,13 +412,14 @@ jobs:
           elif [ "$EVENT_NAME" != pull_request ]; then
             echo "iOS packages: pull requests only (the delivery resolves on a tag)."
           else
-            # shellcheck disable=SC2016 # why: the single-quoted string is a jq program; $n is a jq variable
-            if files=$(gh api "repos/$GH_REPO/compare/$BASE...$HEAD" --jq '.files | length as $n | if $n >= 300 then "MANY" else .[].filename end'); then
-              if grep -qx MANY <<<"$files" || grep -qE '^(pubspec\.(yaml|lock)|ios/.*)$' <<<"$files"; then run=true; fi
+            # A pubspec.yaml whose only change is its `version:` line (release-please's release PR, updated after
+            # every merge) resolves no package: kskill-pr-files.sh classifies it `version`.
+            if files=$(gh api "repos/$GH_REPO/compare/$BASE...$HEAD" | bash "$KSKILL_HOME/.github/scripts/kskill-pr-files.sh"); then
+              if grep -qx MANY <<<"$files" || grep -qE $'^(code\tpubspec\\.yaml|[a-z]+\t(pubspec\\.lock|ios/.*))$' <<<"$files"; then run=true; fi
             else
               echo "::warning::Could not list the PR's files: resolving anyway."; run=true
             fi
-            [ "$run" = true ] || echo "iOS packages: this PR changes no pubspec.yaml, pubspec.lock or ios/ file."
+            [ "$run" = true ] || echo "iOS packages: this PR changes no pubspec.lock or ios/ file, nor pubspec.yaml beyond its version."
           fi
           { echo "run=$run"; echo "xcode=$xcode"; } >> "$GITHUB_OUTPUT"
 

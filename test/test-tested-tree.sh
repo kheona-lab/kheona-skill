@@ -27,6 +27,8 @@ case "$path" in
   */actions/artifacts\?name=*) f=artifacts.json ;;
   */actions/runs/*/jobs*) id=${path#*/runs/}; f=jobs-${id%%/*}.json ;;
   */actions/runs/*) f=run-${path##*/}.json ;;
+  */compare/*) f=compare.json ;;
+  */git/commits/*) f=commit-${path##*/}.json ;;
   *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
 esac
 [ -f "$FAKE/$f" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -44,8 +46,9 @@ run() { # run <id> [path] [event] [repo]
 jobs() { put "jobs-$1.json" "{\"jobs\":[$2]}"; }
 job() { echo "{\"name\":\"$1\",\"status\":\"${2:-completed}\",\"conclusion\":${3:-\"success\"}}"; }
 GREEN="$(job 'CI / Read the configuration'),$(job 'CI / Check, build and test'),$(job 'CI / Build the Docker image' completed '"skipped"'),$(job 'Merge if eligible' in_progress null)"
-find_() { (cd "$R" && : > "$T/out" && env PATH="$T/bin:$PATH" FAKE="$FAKE" GH_TOKEN=x GH_REPO=o/r EVENT_NAME=push \
-  GITHUB_REF=refs/heads/main DEFAULT_BRANCH=main GITHUB_OUTPUT="$T/out" GITHUB_STEP_SUMMARY=/dev/null "$@" bash "$SCRIPT" find 2>&1; cat "$T/out"); }
+find_() { (cd "${DIR:-$R}" && : > "$T/out" && env PATH="$T/bin:$PATH" FAKE="$FAKE" GH_TOKEN=x GH_REPO=o/r EVENT_NAME=push \
+  GITHUB_REF=refs/heads/main GITHUB_SHA="$(git -C "${DIR:-$R}" rev-parse HEAD)" DEFAULT_BRANCH=main GITHUB_OUTPUT="$T/out" \
+  GITHUB_STEP_SUMMARY=/dev/null "$@" bash "$SCRIPT" find 2>&1; cat "$T/out"); }
 
 out=$(cd "$R" && : > "$T/out" && RUNNER_TEMP="$T" GITHUB_OUTPUT="$T/out" bash "$SCRIPT" record >/dev/null && cat "$T/out" "$T/kskill-tested-tree.txt")
 check "record: the checked-out tree"                      "$out" "^tree=$TREE$"
@@ -59,7 +62,6 @@ check "... the PR"                                        "$out" '^pr=7$'
 check "... a merge job still running does not matter"     "$out" 'the rest of this gate is skipped'
 check "a pull_request run never reuses"                   "$(find_ EVENT_NAME=pull_request)" '^reused=false$'
 check "a dispatch never reuses"                           "$(find_ EVENT_NAME=workflow_dispatch)" '^reused=false$'
-check "a version tag never reuses: production runs the full gate" "$(find_ GITHUB_REF=refs/tags/v1.2.3)" '^reused=false$'
 check "no default branch known: full"                     "$(find_ DEFAULT_BRANCH=)" '^reused=false$'
 reset; artifact ""
 check "no artifact for this tree: full"                   "$(find_)" 'no Kheona Skill · PR run tested tree'
@@ -85,6 +87,68 @@ reset; artifact "$(art 11),$(art 12)"; run 11; jobs 11 "$(job 'CI / Check' compl
 check "a failed run and a green one: the green one"       "$(find_)" '^run=https://run/12$'
 reset; artifact "$(art 11)"; run 11; jobs 11 "$GREEN"; touch "$FAKE/down"
 check "GitHub unreachable: full"                          "$(find_)" '^reused=false$'
+
+# A caller's job is `call`: GitHub names the called jobs `call / CI / ...`. The lookup reads them as CI jobs.
+CALLED="$(job 'call / Conventional title'),$(job 'call / CI / Read the stack'),$(job 'call / CI / flutter / Verify'),$(job 'call / CI / node' completed '"skipped"'),$(job 'call / Merge if eligible' in_progress null)"
+reset; artifact "$(art 11)"; run 11; jobs 11 "$CALLED"
+check "a caller's call / CI / jobs, green: reused"        "$(find_)" '^reused=true$'
+reset; artifact "$(art 11)"; run 11; jobs 11 "$(job 'call / CI / Read the stack'),$(job 'call / CI / flutter / Verify' completed '"failure"')"
+check "a caller's call / CI / job failed: full"           "$(find_)" '^reused=false$'
+reset; artifact "$(art 11)"; run 11; jobs 11 "$(job 'call / Conventional title'),$(job 'call / Merge if eligible')"
+check "a caller's run with no CI job: full"               "$(find_)" '^reused=false$'
+
+# A version tag: its tree, when the tagged commit is on the default branch.
+reset; artifact "$(art 11)"; run 11; jobs 11 "$CALLED"; put compare.json '{"status":"behind"}'
+check "a version tag on main, tree tested: reused"        "$(find_ GITHUB_REF=refs/tags/v1.2.3)" '^reused=true$'
+put compare.json '{"status":"identical"}'
+check "... the tag at main's tip too"                     "$(find_ GITHUB_REF=refs/tags/v1.2.3)" '^reused=true$'
+put compare.json '{"status":"diverged"}'
+check "a version tag off main: full"                      "$(find_ GITHUB_REF=refs/tags/v1.2.3)" 'not on main'
+rm "$FAKE/compare.json"
+check "a version tag, its place unreadable: full"         "$(find_ GITHUB_REF=refs/tags/v1.2.3)" '^reused=false$'
+check "another tag (not a version): full"                 "$(find_ GITHUB_REF=refs/tags/nightly)" '^reused=false$'
+check "another branch: full"                              "$(find_ GITHUB_REF=refs/heads/feature)" '^reused=false$'
+
+# release-please's release PR: the checkout is the PR merged into its base; version-only files reuse the base's tree.
+M="$T/merge"; git clone -q "$R" "$M"; BASE=$(git -C "$M" rev-parse HEAD); BASETREE=$TREE
+git -C "$M" checkout -q -b release-please--branches--main
+printf 'name: app\nversion: 1.0.0+1\n' > "$M/pubspec.yaml"; git -C "$M" add pubspec.yaml
+git -C "$M" -c user.name=t -c user.email=t@t commit -qm release; PRHEAD=$(git -C "$M" rev-parse HEAD)
+git -C "$M" checkout -q --detach "$BASE"; git -C "$M" -c user.name=t -c user.email=t@t merge -q --no-ff -m merge "$PRHEAD"
+patch() { printf '%s' "$1" | jq -Rs .; }
+VERSIONS="{\"files\":[{\"filename\":\"CHANGELOG.md\",\"patch\":\"+## 1.0.1\"},{\"filename\":\".release-please-manifest.json\",\"patch\":$(patch $'-  ".": "1.0.0"\n+  ".": "1.0.1"')},{\"filename\":\"pubspec.yaml\",\"patch\":$(patch $'@@ -1,2 +1,2 @@\n name: app\n-version: 1.0.0+1\n+version: 1.0.1+2')},{\"filename\":\"package-lock.json\",\"patch\":$(patch $'-  "version": "1.0.0",\n+  "version": "1.0.1",')}]}"
+pr() { DIR="$M" find_ EVENT_NAME=pull_request GITHUB_REF=refs/pull/9/merge BASE="$BASE" HEAD_REF=release-please--branches--main "$@"; }
+reset; artifact "$(art 11)"; run 11; jobs 11 "$CALLED"; put compare.json "$VERSIONS"; put "commit-$BASE.json" "{\"tree\":{\"sha\":\"$BASETREE\"}}"
+out=$(pr)
+check "a version-only release PR: its base's run reused"  "$out" '^reused=true$'
+check "... saying it reused the base's tree"              "$out" "base's tree .*$BASETREE"
+check "a PR from another branch: full"                    "$(pr HEAD_REF=feat/x)" '^reused=false$'
+check "a release PR, base not the merge's parent: full"   "$(pr BASE=0000000000000000000000000000000000000000)" 'not the PR merged'
+put compare.json "{\"files\":[{\"filename\":\"pubspec.yaml\",\"patch\":$(patch $'-version: 1.0.0\n+version: 1.0.1\n+  http: ^1.0.0')}]}"
+check "a release PR that changes more than versions: full" "$(pr)" 'more than release notes'
+put compare.json '{"files":[{"filename":"lib/main.dart","patch":"+void main() {}"}]}'
+check "a release PR touching code: full"                  "$(pr)" '^reused=false$'
+put compare.json '{"files":[]}'
+check "a release PR listing no file: full"                "$(pr)" '^reused=false$'
+put compare.json "$VERSIONS"; artifact ""
+check "a release PR whose base was never tested: full"    "$(pr)" '^reused=false$'
+reset; put compare.json "$VERSIONS"; artifact "$(art 11)"; run 11; jobs 11 "$CALLED"
+check "a release PR, base tree unreadable: full"          "$(pr)" '^reused=false$'
+
+# kskill-pr-files.sh: the classification on its own.
+FILES="$HERE/.github/scripts/kskill-pr-files.sh"
+out=$(bash "$FILES" <<<"$VERSIONS")
+check "pr-files: CHANGELOG.md is notes"                   "$out" $'^notes\tCHANGELOG.md$'
+check "pr-files: the manifest is notes"                   "$out" $'^notes\t.release-please-manifest.json$'
+check "pr-files: a version: line is version"              "$out" $'^version\tpubspec.yaml$'
+check "pr-files: a \"version\": line is version"          "$out" $'^version\tpackage-lock.json$'
+out=$(bash "$FILES" <<<'{"files":[{"filename":"pubspec.yaml","patch":"-version: 1.0.0\n+version: 1.0.1\n-  http: ^0.1\n+  http: ^0.2"},{"filename":"ios/Podfile.lock"},{"filename":"package.json","patch":"-    \"versionist\": \"1\"\n+    \"versionist\": \"2\""},{"filename":"docs/CHANGELOG.md","patch":"+x"}]}')
+check "pr-files: a dependency change is code"             "$out" $'^code\tpubspec.yaml$'
+check "pr-files: no patch shown is code"                  "$out" $'^code\tios/Podfile.lock$'
+check "pr-files: a key that only starts with version is code" "$out" $'^code\tpackage.json$'
+check "pr-files: a CHANGELOG.md in a folder is notes"     "$out" $'^notes\tdocs/CHANGELOG.md$'
+out=$(jq -n '{files: [range(300) | {filename: "f\(.)", patch: "+x"}]}' | bash "$FILES")
+check "pr-files: 300 files or more is MANY"               "$out" '^MANY$'
 
 echo "$pass passed, $failn failed"
 [ "$failn" -eq 0 ]
