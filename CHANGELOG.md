@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.15.0](https://github.com/kheona-lab/kheona-skill/compare/v2.14.2...v2.15.0) (2026-12-07)
+
+
+### Features
+
+* **sentry-triage:** close quiet one-offs, re-investigate recurring unverified issues ([#130](https://github.com/kheona-lab/kheona-skill/issues/130)) ([30cd63c](https://github.com/kheona-lab/kheona-skill/commit/30cd63c0c3806aa4ca7f6f7daf69f027568cce6c))
+
+
+### Bug Fixes
+
+* **sentry-triage:** give the triage the event's own contexts and breadcrumb data ([#132](https://github.com/kheona-lab/kheona-skill/issues/132)) ([b95321b](https://github.com/kheona-lab/kheona-skill/commit/b95321b2d14732eb6eaf3b69cc173fc250d228d8))
+
 ## [2.14.2](https://github.com/kheona-lab/kheona-skill/compare/v2.14.1...v2.14.2) (2026-12-07)
 
 
