@@ -100,10 +100,11 @@ good org/l; fix "repos/org/l/labels?per_page=100" '[{"name":"size: small","color
 out=$(run org/l --json)
 check "labels: the missing ones drift, an existing one (any colour) is ok" \
   "$(j '[.settings[] | select(.api == "label") | select(.ok | not) | .key] | length' <<<"$out") $(j '[.settings[] | select(.key == "label_size_small") | .ok][0]' <<<"$out")" \
-  "$(( $(jq '[.settings[] | select(.api == "label")] | length' "$HERE/config/repo-settings.json") - 1 )) true"
+  "$(( $(jq '[.settings[] | select(.api == "label")] | length' "$HERE/config/repo-settings.json") - 2 )) true"
 out=$(run org/l --apply --json)
 check "labels: --apply creates each missing one" "$(grep -c '^POST repos/org/l/labels ' "$LOG") $(grep -c '"name":"size: small"' "$LOG")" \
-  "$(( $(jq '[.settings[] | select(.api == "label")] | length' "$HERE/config/repo-settings.json") - 1 )) 0"
+  "$(( $(jq '[.settings[] | select(.api == "label")] | length' "$HERE/config/repo-settings.json") - 2 )) 0"
+check "labels: bug, already there, is ok and not created" "$(j '[.settings[] | select(.key == "label_bug") | .ok][0]' <<<"$out") $(grep -c '"name":"bug"' "$LOG")" "true 0"
 check "labels: with its colour and description" "$(grep -c '^POST repos/org/l/labels {"color":"d93f0b","description":"[^"]*","name":"size: large"}$' "$LOG")" 1
 rm -f "$FIX/repos_org_l_labels?per_page=100.json"
 out=$(run org/l --json)
