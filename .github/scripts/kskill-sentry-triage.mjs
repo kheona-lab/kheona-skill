@@ -35,6 +35,9 @@
 // close` (a one-off the triage could not tie to the code) is closed as completed, with the evidence, once <k> releases
 // of the project were created after its Sentry issue was last seen. Completed, not "not planned": if the error comes
 // back, Sentry reopens it as regressed and the triage reopens the GitHub issue. `quiet` lists each one.
+// `Waiting on: no recurrence in <d> days, then close` (a cause fixed outside the code: configuration, a secret,
+// infrastructure, data) closes the same way once the Sentry issue has gone <d> days without an event: such a fix lands
+// without a release or a PR, so nothing else would close the issue.
 // Recurring UNVERIFIED issues get looked at again. An open GitHub issue whose root cause says UNVERIFIED, with no open PR
 // naming it, whose Sentry event count is above the one its first line recorded, is `recurring` (by growth, at most
 // MAX_INVESTIGATE, default 2, each with its latest event): the triage investigates it in the code this run.
@@ -52,7 +55,9 @@ const MAX_PAGES = 20;
 const DEFERRED = 'sentry: fix deferred';
 const BUG = { name: 'bug', color: 'd73a4a', description: "Something isn't working" };
 // `Waiting on: no recurrence in 3 releases, then close` on a line of its own.
-const QUIET = /^\s*Waiting on: no recurrence in (\d+) releases?, then close\.?\s*$/im;
+// `Waiting on: no recurrence in 3 releases, then close` or `... in 7 days, then close` on a line of its own.
+const QUIET = /^\s*Waiting on: no recurrence in (\d+) (releases?|days?), then close\.?\s*$/im;
+const DAY = 86400000;
 // The triage's first line: "Sentry: [<shortId>](<url>) — <users> users / <events> events, ...".
 const COUNTS = /(\d+) users? \/ (\d+) events?/;
 const UNVERIFIED = /root cause[^A-Za-z0-9]{0,12}UNVERIFIED/i;
@@ -226,25 +231,38 @@ async function collect() {
   return done();
 }
 
-// Close the open GitHub issues waiting for <k> quiet releases once Sentry has seen <k> releases since the last event.
+// Close the open GitHub issues waiting for <k> quiet releases once Sentry has seen <k> releases since the last event,
+// and those waiting for <d> quiet days once the last event is <d> days old.
 async function quiet(out, region, token, org, project) {
   const waiting = out.issues.flatMap((i) => (i.known || []).filter((k) => !k.pr && k.state === 'open' && QUIET.test(k.text || ''))
-    .map((k) => ({ i, k, need: Number(k.text.match(QUIET)[1]) })));
+    .map((k) => { const m = k.text.match(QUIET); return { i, k, need: Number(m[1]), days: m[2].startsWith('day') }; }));
   if (!waiting.length) return;
-  let releases;
-  try {
-    releases = await sentryAll(region, token, `projects/${org}/${project}/releases/?per_page=${PAGE}`);
-  } catch (e) {
-    for (const { i, k } of waiting) out.quiet.push({ shortId: i.shortId, issue: k.url, op: 'failed', error: e.message });
-    return;
+  let releases = [];
+  if (waiting.some((w) => !w.days)) {
+    try {
+      releases = await sentryAll(region, token, `projects/${org}/${project}/releases/?per_page=${PAGE}`);
+    } catch (e) {
+      for (const { i, k } of waiting.filter((w) => !w.days)) out.quiet.push({ shortId: i.shortId, issue: k.url, op: 'failed', error: e.message });
+      releases = null;
+    }
   }
-  for (const { i, k, need } of waiting) {
-    const after = releases.filter((r) => new Date(r.dateCreated) > new Date(i.lastSeen)).map((r) => r.version);
-    const rec = { shortId: i.shortId, url: i.url, issue: k.url, lastSeen: i.lastSeen, events: i.events, need, releasesSince: after.length };
-    if (after.length < need) { out.quiet.push({ ...rec, op: 'waiting' }); continue; }
-    const newest = after.slice(0, 3).join(', ');
-    const note = `No recurrence: ${i.shortId} was last seen ${i.lastSeen} (${i.events} events in all), and ${after.length} release(s) `
-      + `came out since (newest: ${newest}), ${need} asked. Closed by the Kheona triage; it reopens if the error comes back.`;
+  const now = Date.now();
+  for (const { i, k, need, days } of waiting) {
+    let rec, note;
+    if (days) {
+      const quietDays = Math.floor((now - new Date(i.lastSeen)) / DAY);
+      rec = { shortId: i.shortId, url: i.url, issue: k.url, lastSeen: i.lastSeen, events: i.events, need, unit: 'days', daysSince: quietDays };
+      if (quietDays < need) { out.quiet.push({ ...rec, op: 'waiting' }); continue; }
+      note = `No recurrence: ${i.shortId} was last seen ${i.lastSeen} (${i.events} events in all), ${quietDays} days ago, ${need} asked. `
+        + 'Closed by the Kheona triage; it reopens if the error comes back.';
+    } else {
+      if (releases === null) continue;
+      const after = releases.filter((r) => new Date(r.dateCreated) > new Date(i.lastSeen)).map((r) => r.version);
+      rec = { shortId: i.shortId, url: i.url, issue: k.url, lastSeen: i.lastSeen, events: i.events, need, releasesSince: after.length };
+      if (after.length < need) { out.quiet.push({ ...rec, op: 'waiting' }); continue; }
+      note = `No recurrence: ${i.shortId} was last seen ${i.lastSeen} (${i.events} events in all), and ${after.length} release(s) `
+        + `came out since (newest: ${after.slice(0, 3).join(', ')}), ${need} asked. Closed by the Kheona triage; it reopens if the error comes back.`;
+    }
     try {
       gh(['issue', 'comment', String(k.n), '-R', k.repo, '--body', note]);
       gh(['issue', 'close', String(k.n), '-R', k.repo, '--reason', 'completed']);
@@ -334,7 +352,7 @@ function result() {
       : `${r.repo}: ${r.status}${r.error ? `: ${r.error}` : ''}${r.missing ? `: ${r.missing.join(', ')} not set` : ''}`;
   console.log(head);
   for (const h of r.handled) console.log(`- ${h.shortId} ${h.bucket} ${h.op || ''} ${h.issue || ''} ${h.pr || ''}${h.why ? ` (${h.why})` : ''}`.replace(/\s+/g, ' ').trim());
-  for (const q of r.quiet.filter((x) => x.op !== 'waiting')) console.log(`- ${q.shortId} quiet ${q.op} ${q.issue || ''} (${q.releasesSince ?? '?'}/${q.need ?? '?'} releases since ${q.lastSeen || '?'})${q.error ? ` ${q.error}` : ''}`);
+  for (const q of r.quiet.filter((x) => x.op !== 'waiting')) console.log(`- ${q.shortId} quiet ${q.op} ${q.issue || ''} (${q.unit === 'days' ? `${q.daysSince}/${q.need} days` : `${q.releasesSince ?? '?'}/${q.need ?? '?'} releases`} since ${q.lastSeen || '?'})${q.error ? ` ${q.error}` : ''}`);
   for (const x of r.reconciled) console.log(`- ${x.shortId} Sentry ${x.op} ${x.issue || ''} ${x.pr || ''}${x.error ? ` (${x.error})` : ''}`.replace(/\s+/g, ' ').trim());
 }
 

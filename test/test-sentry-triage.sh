@@ -21,6 +21,8 @@ const issues = [
   issue('4', 'APP-4', 10, '2026-12-05T00:00:00Z'),   // unverified, unchanged
   issue('5', 'APP-5', 99, '2026-12-05T00:00:00Z'),   // unverified, grown, an open PR names it
   issue('6', 'APP-6', 12, '2026-12-05T00:00:00Z'),   // unverified, 10 -> 12: past the cap of 1
+  issue('7', 'APP-7', 2, '2020-01-01T00:00:00Z'),    // quiet 7 days, years since: closed
+  issue('8', 'APP-8', 2, new Date(Date.now() - 2 * 86400000).toISOString()),   // quiet 7 days, 2 since: waiting
 ];
 const releases = ['1.4.0', '1.3.0', '1.2.0', '1.1.0'].map((v, i) => ({ version: v, dateCreated: new Date(Date.UTC(2026, 11, 4 - i * 10)).toISOString() }));
 const server = createServer((req, res) => {
@@ -46,14 +48,15 @@ P=$(cat "$T/port")
 first() { printf 'Sentry: [%s](https://sentry.example/issues/%s/) — 1 users / %s events, last seen 2026-11-30, app@1.3.0.' "$1" "$2" "$3"; }
 UNV=$'\n\n## Root cause\nUNVERIFIED. Framework frames only.'
 QUIET3=$'\n\nWaiting on: no recurrence in 3 releases, then close'
+DAYS7=$'\n\nWaiting on: no recurrence in 7 days, then close'
 node -e '
-const [a1, a2, a3, a4, a5, a6, unv, q3] = process.argv.slice(1);
+const [a1, a2, a3, a4, a5, a6, unv, q3, a7, a8, d7] = process.argv.slice(1);
 const i = (n, body, extra = {}) => ({ number: n, html_url: `https://github.example/o/app/issues/${n}`, state: "open", title: `t${n}`, body, labels: [], ...extra });
 console.log(JSON.stringify([[
   i(10, a1 + q3), i(11, a2 + q3), i(12, a3 + unv), i(13, a4 + unv), i(14, a5 + unv, { labels: [{ name: "bug" }] }), i(16, a6 + unv),
-  i(17, a2, { state: "closed" }),
+  i(17, a2, { state: "closed" }), i(19, a7 + d7, { labels: [{ name: "bug" }] }), i(20, a8 + d7, { labels: [{ name: "bug" }] }),
   i(15, "Fixes #14. APP-5", { pull_request: { merged_at: null } }),
-]]));' "$(first APP-1 1 1)" "$(first APP-2 2 1)" "$(first APP-3 3 10)" "$(first APP-4 4 10)" "$(first APP-5 5 10)" "$(first APP-6 6 10)" "$UNV" "$QUIET3" > "$T/issues.json"
+]]));' "$(first APP-1 1 1)" "$(first APP-2 2 1)" "$(first APP-3 3 10)" "$(first APP-4 4 10)" "$(first APP-5 5 10)" "$(first APP-6 6 10)" "$UNV" "$QUIET3" "$(first APP-7 7 2)" "$(first APP-8 8 2)" "$DAYS7" > "$T/issues.json"
 mkdir -p "$T/bin"
 cat > "$T/bin/gh" <<SH
 #!/usr/bin/env bash
@@ -78,12 +81,16 @@ check "... commented, then closed as completed" "$(grep -c '^issue comment 10 -R
 check "... the comment gives the evidence" "$(grep '^issue comment 10' gh.log)" 'last seen 2026-11-10.*3 release\(s\).*newest: 1.4.0, 1.3.0, 1.2.0'
 check "quiet: APP-2 waiting (1 of 3)" "$(jq -c '[.quiet[] | select(.shortId=="APP-2") | .op, .releasesSince]' sentry.json)" '^\["waiting",1\]$'
 check "... and not closed" "$(grep -c 'issue close 11' gh.log)" '^0$'
+check "quiet days: APP-7 closed (years since its last event, 7 asked)" "$(jq -c '[.quiet[] | select(.shortId=="APP-7") | .op, .unit, (.daysSince > 7)]' sentry.json)" '^\["closed","days",true\]$'
+check "... commented with the evidence, closed as completed" "$(grep '^issue comment 19' gh.log) $(grep -c '^issue close 19 -R o/app --reason completed' gh.log)" 'last seen 2020-01-01.*days ago, 7 asked.* 1$'
+check "quiet days: APP-8 waiting (2 of 7)" "$(jq -c '[.quiet[] | select(.shortId=="APP-8") | .op, .daysSince]' sentry.json)" '^\["waiting",2\]$'
+check "... and not closed" "$(grep -c 'issue close 20' gh.log)" '^0$'
 check "recurring: APP-3 alone (cap 1, largest growth)" "$(jq -c '[.recurring[] | .shortId, .before, .events]' sentry.json)" '^\["APP-3",10,45\]$'
 check "... with its latest event" "$(jq -r '.recurring[0].event.release' sentry.json)" '^app@1.4.0$'
 check "... the app's own context, cut short, SDK contexts left out" "$(jq -c '.recurring[0].event.contexts | [keys, (.failure.detail|length), .failure.elapsedMs, (.failure|has("nested")), (.failure|has("type"))]' sentry.json)" '^\[\["failure"\],300,12,false,false\]$'
 check "... a breadcrumb's data: method, URL without its query, status" "$(jq -c '.recurring[0].event.breadcrumbs[0].data' sentry.json)" '^\{"method":"POST","status_code":"400","url":"https://api.example/oauth/token"\}$'
 check "... no id or GitHub text left in the file" "$(jq -r '[.recurring[0].id, .issues[0].known[0].text] | map(. == null) | all' sentry.json)" '^true$'
-check "summary names both" "$(cat collect.out)" '1 recurring unverified, 1 closed as quiet'
+check "summary names both" "$(cat collect.out)" '1 recurring unverified, 2 closed as quiet'
 check "bug: the label ensured once, with its colour" "$(grep -c '^label create bug -R o/app --color d73a4a --description' gh.log)" '^1$'
 check "bug: added to each open Sentry issue lacking it (not the one closed as quiet, the labelled one, the closed one, the PR)" \
   "$(grep '^issue edit' gh.log | awk '{print $3}' | sort -n | tr '\n' ' ')" '^11 12 13 16 $'
@@ -100,9 +107,10 @@ check "recurring, no cap: APP-3 then APP-6 (unchanged and open-PR ones out)" "$(
 echo '{"handled": [{"shortId": "APP-3", "bucket": "real", "op": "investigated", "issue": "https://github.example/o/app/issues/12", "pr": null}], "deferred": []}' > triage.json
 node "$HERE/.github/scripts/kskill-sentry-triage.mjs" result --dir "$T" > result.out 2>&1
 check "result: triage done (recurring counts as work)" "$(jq -r .triage result.json)" '^done$'
-check "result: investigated and quiet counted" "$(jq -c '[.recurring, .investigated, .quietClosed]' result.json)" '^\[2,1,1\]$'
+check "result: investigated and quiet counted" "$(jq -c '[.recurring, .investigated, .quietClosed]' result.json)" '^\[2,1,2\]$'
 check "result: labelled counted" "$(jq -r .labelled result.json)" '^3$'
-check "result summary" "$(head -1 result.out)" '1/2 recurring investigated, 1 closed as quiet'
+check "result summary" "$(head -1 result.out)" '1/2 recurring investigated, 2 closed as quiet'
+check "result: a days-closed line says days" "$(cat result.out)" 'APP-7 quiet closed .*\([0-9]+/7 days since 2020-01-01'
 
 echo "sentry-triage: $pass passed, $failed failed"
 [ "$failed" = 0 ]

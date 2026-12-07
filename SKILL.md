@@ -443,7 +443,9 @@ in bootstrap (`.github/scripts/kskill-phase.sh --ship`). On switching, the floor
   at most three per run, the rest labelled `sentry: fix deferred`. Sentry then follows GitHub: resolved in the next
   release when a merged PR names it, resolved when closed as fixed, ignored until it escalates when closed as noise.
   A one-off that never reaches the repository's code is filed with `Waiting on: no recurrence in 3 releases, then
-  close` and closed by the job once three releases pass without an event. An UNVERIFIED issue that keeps firing is
+  close` and closed by the job once three releases pass without an event; one caused outside the code (configuration,
+  a secret, infrastructure, data) with `Waiting on: no recurrence in 7 days, then close`, closed once Sentry has gone
+  seven days without an event. An UNVERIFIED issue that keeps firing is
   investigated again in the code (at most two a run): a fix PR only with a test reproducing the exact error. Every
   issue it files is labelled `bug` (and `kheona`), and the job adds `bug` to any open Sentry issue missing it.
   **It never merges.** In a fork, a fix to code shared with the parent goes to the parent.
