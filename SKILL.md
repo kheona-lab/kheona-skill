@@ -444,7 +444,8 @@ in bootstrap (`.github/scripts/kskill-phase.sh --ship`). On switching, the floor
   release when a merged PR names it, resolved when closed as fixed, ignored until it escalates when closed as noise.
   A one-off that never reaches the repository's code is filed with `Waiting on: no recurrence in 3 releases, then
   close` and closed by the job once three releases pass without an event. An UNVERIFIED issue that keeps firing is
-  investigated again in the code (at most two a run): a fix PR only with a test reproducing the exact error.
+  investigated again in the code (at most two a run): a fix PR only with a test reproducing the exact error. Every
+  issue it files is labelled `bug` (and `kheona`), and the job adds `bug` to any open Sentry issue missing it.
   **It never merges.** In a fork, a fix to code shared with the parent goes to the parent.
 - **K8.6 A store-delivered app can be told to update, from its first release.** A version already installed can
   only be retired if it was built to ask, so this ships before the first store release.
@@ -538,7 +539,7 @@ session, read Sentry from the session through the Sentry MCP; never ask a person
    no PR), proves an event predates a merged fix (then reports it as noise), files the GitHub issue, fixes on
    `fix/sentry-<slug>` with a test that fails without the fix, runs the gate, and opens a PR. **Never merges**, never
    changes Sentry. One Sentry issue, one GitHub issue, at most one PR. A judgement call is filed as options.
-3. **GitHub issue**, Sentry on its first line:
+3. **GitHub issue**, labelled `bug`, Sentry on its first line:
    `Sentry: [<SHORT-ID>](<url>) — <users> users / <events> events, last seen <date>, <platform/release>.`
    then What's wrong, Evidence, Root cause (`path:line` or UNVERIFIED), What "done" looks like.
 4. **PR**, the issue and Sentry on its first two lines: `Fixes #<n>.` then `Sentry: [<SHORT-ID>](<url>)`.

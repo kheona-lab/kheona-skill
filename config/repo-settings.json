@@ -45,6 +45,8 @@
       "why": "The Kheona doctor's issue hygiene labels a person's issues by size and area, and marks the issues it asked @claude to fix. Created if missing, never edited or deleted." },
     { "key": "label_area_security", "api": "label", "label": {"name": "area: security", "color": "b60205", "description": "A vulnerability, a credential, an access rule."}, "value": true,
       "why": "The Kheona doctor's issue hygiene labels a person's issues by size and area, and marks the issues it asked @claude to fix. Created if missing, never edited or deleted." },
+    { "key": "label_bug", "api": "label", "label": {"name": "bug", "color": "d73a4a", "description": "Something isn't working"}, "value": true,
+      "why": "Every issue the Sentry triage files is labelled `bug` (with `kheona`), and the triage adds it to an open Sentry issue missing it: the map counts bugs by this label. GitHub's default colour and description. Created if missing, never edited or deleted." },
     { "key": "label_waiting", "api": "label", "label": {"name": "waiting", "color": "FBCA04", "description": "Waiting on something outside this repo — the issue says what"}, "value": true,
       "why": "An issue waiting on something outside it (another issue, a person, a vendor) is labelled so and opens with a `Waiting on:` line: the map lists it with what it waits on, the doctor never closes it. Created if missing, never edited or deleted." },
     { "key": "label_claude_attempted", "api": "label", "label": {"name": "claude: attempted", "color": "ededed", "description": "The Kheona doctor asked @claude for a fix; the PR or the comment shows the outcome."}, "value": true,

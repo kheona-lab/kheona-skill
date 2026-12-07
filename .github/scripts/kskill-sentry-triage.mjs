@@ -38,6 +38,9 @@
 // Recurring UNVERIFIED issues get looked at again. An open GitHub issue whose root cause says UNVERIFIED, with no open PR
 // naming it, whose Sentry event count is above the one its first line recorded, is `recurring` (by growth, at most
 // MAX_INVESTIGATE, default 2, each with its latest event): the triage investigates it in the code this run.
+// Every Sentry issue is a bug. Each open GitHub issue of this repository that names a Sentry issue carries the label
+// `bug` (created if missing, never edited): the triage files it so, and collect adds it where it is missing. `labelled`
+// lists each one added.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -47,6 +50,7 @@ const opt = (name, dflt) => { const i = rest.indexOf(name); return i >= 0 ? rest
 const PAGE = 100;
 const MAX_PAGES = 20;
 const DEFERRED = 'sentry: fix deferred';
+const BUG = { name: 'bug', color: 'd73a4a', description: "Something isn't working" };
 // `Waiting on: no recurrence in 3 releases, then close` on a line of its own.
 const QUIET = /^\s*Waiting on: no recurrence in (\d+) releases?, then close\.?\s*$/im;
 // The triage's first line: "Sentry: [<shortId>](<url>) — <users> users / <events> events, ...".
@@ -154,14 +158,14 @@ async function collect() {
   const { SENTRY_ORG: org, SENTRY_PROJECT: project, SENTRY_AUTH_TOKEN: token, GITHUB_REPOSITORY: repo } = process.env;
   const region = process.env.SENTRY_URL || 'https://sentry.io';
   const out = { date: new Date().toISOString(), repo: repo || null, parent: null, org: org || null, project: project || null, region,
-    status: 'collected', issues: [], priority: [], fixQueue: [], reconciled: [], quiet: [], recurring: [] };
+    status: 'collected', issues: [], priority: [], fixQueue: [], reconciled: [], quiet: [], recurring: [], labelled: [] };
   const done = () => {
     // The GitHub texts served the matching; they stay out of the file Claude reads.
     for (const i of out.issues) for (const k of i.known || []) delete k.text;
     writeFileSync(file, JSON.stringify(out, null, 2));
     const n = out.priority.length;
     const done2 = (op) => out.reconciled.filter((r) => r.op === op).length;
-    console.log(out.status === 'collected' ? `Sentry ${org}/${project}: ${out.issues.length} unresolved issue(s), ${n} that no GitHub issue names yet, ${out.fixQueue.length} waiting for a fix PR, ${out.recurring.length} recurring unverified, ${out.quiet.filter((q) => q.op === 'closed').length} closed as quiet; in Sentry ${done2('resolved')} resolved, ${done2('ignored')} ignored${out.writeStatus ? ` (${out.writeStatus}: SENTRY_AUTH_TOKEN needs event:write)` : ''}`
+    console.log(out.status === 'collected' ? `Sentry ${org}/${project}: ${out.issues.length} unresolved issue(s), ${n} that no GitHub issue names yet, ${out.fixQueue.length} waiting for a fix PR, ${out.recurring.length} recurring unverified, ${out.quiet.filter((q) => q.op === 'closed').length} closed as quiet, ${out.labelled.filter((l) => l.op === 'labelled').length} labelled bug; in Sentry ${done2('resolved')} resolved, ${done2('ignored')} ignored${out.writeStatus ? ` (${out.writeStatus}: SENTRY_AUTH_TOKEN needs event:write)` : ''}`
       : `Sentry ${org || '?'}/${project || '?'}: ${out.status}${out.error ? `: ${out.error}` : ''}${out.missing ? ` (${out.missing.join(', ')})` : ''}`);
   };
   const missing = Object.entries({ SENTRY_ORG: org, SENTRY_PROJECT: project, SENTRY_AUTH_TOKEN: token }).filter(([, v]) => !v).map(([k]) => k);
@@ -214,6 +218,7 @@ async function collect() {
   }
   await quiet(out, region, token, org, project);
   await recurring(out, region, token, org);
+  bugLabel(out);
   out.fixQueue.sort((a, b) => b.users - a.users || b.events - a.events || a.shortId.localeCompare(b.shortId));
   out.priority = out.issues.filter((i) => !i.known.length || i.regressed)
     .map((i) => ({ shortId: i.shortId, users: i.users, events: i.events, url: i.url, ...(i.regressed ? { regressed: true } : {}) }))
@@ -274,6 +279,28 @@ async function recurring(out, region, token, org) {
   }
 }
 
+// Every open issue of this repository that names a Sentry issue gets the label `bug` if it lacks it (not the parent's:
+// a shared fix's issue there names no Sentry issue).
+function bugLabel(out) {
+  const closedNow = new Set(out.quiet.filter((q) => q.op === 'closed').map((q) => q.issue));
+  const todo = new Map();
+  for (const i of out.issues) {
+    for (const k of (i.known || []).filter((x) => !x.pr && x.state === 'open' && x.repo === out.repo && !closedNow.has(x.url) && !(x.labels || []).includes(BUG.name))) {
+      if (!todo.has(k.url)) todo.set(k.url, { shortId: i.shortId, issue: k.url, repo: k.repo, n: k.n });
+    }
+  }
+  if (!todo.size) return;
+  try { gh(['label', 'create', BUG.name, '-R', out.repo, '--color', BUG.color, '--description', BUG.description]); } catch { /* already there */ }
+  for (const t of todo.values()) {
+    try {
+      gh(['issue', 'edit', String(t.n), '-R', t.repo, '--add-label', BUG.name]);
+      out.labelled.push({ shortId: t.shortId, issue: t.issue, op: 'labelled' });
+    } catch (e) {
+      out.labelled.push({ shortId: t.shortId, issue: t.issue, op: 'failed', error: String(e.stderr || e.message).trim().split('\n')[0] });
+    }
+  }
+}
+
 // The run's outcome: what the doctor reports per repository and the map shows. triage.json is Claude's record
 // ({"handled": [{shortId, bucket: real|noise|unverified, op, issue, pr, repo, why}], "deferred": [shortId]}); absent
 // when no triage ran (nothing new, a token error, or Claude Code failed).
@@ -296,6 +323,7 @@ function result() {
     fixQueue: (s.fixQueue || []).length,
     recurring: (s.recurring || []).length, investigated: count((h) => h.op === 'investigated'),
     quietClosed: (s.quiet || []).filter((q) => q.op === 'closed').length, quiet: s.quiet || [],
+    labelled: (s.labelled || []).filter((l) => l.op === 'labelled').length,
     resolved: (s.reconciled || []).filter((x) => x.op === 'resolved').length, ignored: (s.reconciled || []).filter((x) => x.op === 'ignored').length,
     ...(s.writeStatus ? { writeStatus: s.writeStatus } : {}), reconciled: s.reconciled || [],
     handled: handled.map((h) => ({ ...h, ...(() => { const i = (s.issues || []).find((x) => x.shortId === h.shortId); return i ? { url: i.url, users: i.users, events: i.events } : {}; })() })) };

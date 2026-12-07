@@ -2,7 +2,8 @@
 # This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # kskill-sentry-triage.mjs collect and result against a fake Sentry (a local HTTP server) and a fake gh: quiet issues
-# closed once enough releases passed, recurring UNVERIFIED issues listed for the triage (capped, by growth).
+# closed once enough releases passed, recurring UNVERIFIED issues listed for the triage (capped, by growth), open
+# Sentry issues labelled bug.
 set -uo pipefail
 unset GITHUB_ACTIONS
 HERE=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d)
@@ -49,7 +50,8 @@ node -e '
 const [a1, a2, a3, a4, a5, a6, unv, q3] = process.argv.slice(1);
 const i = (n, body, extra = {}) => ({ number: n, html_url: `https://github.example/o/app/issues/${n}`, state: "open", title: `t${n}`, body, labels: [], ...extra });
 console.log(JSON.stringify([[
-  i(10, a1 + q3), i(11, a2 + q3), i(12, a3 + unv), i(13, a4 + unv), i(14, a5 + unv), i(16, a6 + unv),
+  i(10, a1 + q3), i(11, a2 + q3), i(12, a3 + unv), i(13, a4 + unv), i(14, a5 + unv, { labels: [{ name: "bug" }] }), i(16, a6 + unv),
+  i(17, a2, { state: "closed" }),
   i(15, "Fixes #14. APP-5", { pull_request: { merged_at: null } }),
 ]]));' "$(first APP-1 1 1)" "$(first APP-2 2 1)" "$(first APP-3 3 10)" "$(first APP-4 4 10)" "$(first APP-5 5 10)" "$(first APP-6 6 10)" "$UNV" "$QUIET3" > "$T/issues.json"
 mkdir -p "$T/bin"
@@ -60,6 +62,8 @@ case "\$1 \$2" in
   "api --paginate") cat "$T/issues.json" ;;
   "api repos/o/app") echo '{}' ;;
   "issue comment"|"issue close") : ;;
+  "label create") exit 1 ;;
+  "issue edit") [ "\$3" = 16 ] && { echo 'HTTP 403: no access' >&2; exit 1; }; : ;;
   *) exit 1 ;;
 esac
 SH
@@ -80,6 +84,12 @@ check "... the app's own context, cut short, SDK contexts left out" "$(jq -c '.r
 check "... a breadcrumb's data: method, URL without its query, status" "$(jq -c '.recurring[0].event.breadcrumbs[0].data' sentry.json)" '^\{"method":"POST","status_code":"400","url":"https://api.example/oauth/token"\}$'
 check "... no id or GitHub text left in the file" "$(jq -r '[.recurring[0].id, .issues[0].known[0].text] | map(. == null) | all' sentry.json)" '^true$'
 check "summary names both" "$(cat collect.out)" '1 recurring unverified, 1 closed as quiet'
+check "bug: the label ensured once, with its colour" "$(grep -c '^label create bug -R o/app --color d73a4a --description' gh.log)" '^1$'
+check "bug: added to each open Sentry issue lacking it (not the one closed as quiet, the labelled one, the closed one, the PR)" \
+  "$(grep '^issue edit' gh.log | awk '{print $3}' | sort -n | tr '\n' ' ')" '^11 12 13 16 $'
+check "bug: recorded, a refused edit as failed with its reason" "$(jq -c '[.labelled[] | [.shortId, .op]]' sentry.json) $(jq -r '.labelled[] | select(.op=="failed") | .error' sentry.json)" \
+  '^\[\["APP-2","labelled"\],\["APP-3","labelled"\],\["APP-4","labelled"\],\["APP-6","failed"\]\] HTTP 403: no access$'
+check "summary counts the labelled" "$(cat collect.out)" '3 labelled bug'
 
 # Without a cap the unchanged one and the one with an open PR still stay out.
 : > gh.log
@@ -91,6 +101,7 @@ echo '{"handled": [{"shortId": "APP-3", "bucket": "real", "op": "investigated", 
 node "$HERE/.github/scripts/kskill-sentry-triage.mjs" result --dir "$T" > result.out 2>&1
 check "result: triage done (recurring counts as work)" "$(jq -r .triage result.json)" '^done$'
 check "result: investigated and quiet counted" "$(jq -c '[.recurring, .investigated, .quietClosed]' result.json)" '^\[2,1,1\]$'
+check "result: labelled counted" "$(jq -r .labelled result.json)" '^3$'
 check "result summary" "$(head -1 result.out)" '1/2 recurring investigated, 1 closed as quiet'
 
 echo "sentry-triage: $pass passed, $failed failed"
