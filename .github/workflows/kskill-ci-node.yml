@@ -27,6 +27,7 @@
 #                                            envFiles turns off the repository check's .env check (any stack).
 #                                            gitCrypt turns off its git-crypt check (any stack).
 #                                            mongoUri turns off its MongoDB connection string check (any stack).
+#                                            nonRoot turns off its non-root image check (any stack).
 #                                            secretScan turns off the gitleaks secret scan (any stack).
 #   scripts         object  see right        check -> npm script it runs. Defaults: build=build,
 #                                            typecheck=typecheck, lint=lint, format=format:check,

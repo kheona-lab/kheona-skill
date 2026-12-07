@@ -153,6 +153,17 @@ tier_fast() {
     esac
   fi
 
+  # K5.10 — an image runs as a non-root user: the final stage's last USER is a numeric UID other than 0. Every stack
+  # (the repository check runs the same rule in CI).
+  case "$REL" in
+    Dockerfile|*/Dockerfile|*.Dockerfile|*/Dockerfile.*|Dockerfile.*)
+      nr_user=$(sed -E 's/\r$//' "$FILE" | awk '/^[[:space:]]*#/{next} toupper($1)=="FROM"{u=""} toupper($1)=="USER"{u=$2} END{print u}')
+      case "${nr_user%%:*}" in
+        ""|root|0) fail "K5.10 — $REL's final stage runs as root (USER ${nr_user:-not set}). End it with a numeric non-root USER (USER 10001; node images USER 1000), chown what it writes, listen above port 1023." ;;
+        *[!0-9]*) fail "K5.10 — $REL's final stage USER is a name ($nr_user): Kubernetes runAsNonRoot cannot verify it. Use its numeric UID." ;;
+      esac ;;
+  esac
+
   # K5.2 — sensitive values in log statements, every stack
   if grep -nEi '(print|debugPrint|console\.(log|info|debug)|logger\.(info|debug)|fmt\.Print)' "$FILE" 2>/dev/null \
      | grep -iE 'token|password|passwd|secret|api[_-]?key|\bpan\b|\bcvv\b|authorization' >/dev/null; then

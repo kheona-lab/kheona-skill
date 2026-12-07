@@ -105,9 +105,9 @@ if [ "$mode" = ci ]; then
   }
 
   skip="$(get "$ci" skip object '{}' workflows.ci)"
-  # envFiles, gitCrypt and mongoUri are read by the repository check (checks 7, 8 and 9, ), secretScan by the secret
+  # envFiles, gitCrypt, mongoUri and nonRoot are read by the repository check (checks 7, 8, 9 and 11), secretScan by the secret
   # scan (actions/kskill-repo-check), not run here.
-  unknown "$skip" workflows.ci.skip "${checks[@]}" envFiles gitCrypt mongoUri secretScan
+  unknown "$skip" workflows.ci.skip "${checks[@]}" envFiles gitCrypt mongoUri nonRoot secretScan
   bad="$(jq -r 'to_entries[] | select((.value | type != "string") or (.value | test("^\\s*$"))) | .key' <<< "$skip")"
   [ -z "$bad" ] || fail ".kheona.json: each workflows.ci.skip entry is the reason the check is off, a non-empty string; offending: $bad"
 

@@ -41,7 +41,7 @@
 #                                                          workloads)
 #   workflows.ci.skip            object  {}        check -> reason it is off. Checks: fmt, validate, tflint, trivy,
 #                                                  kubeconform. The reason is printed in every run's summary.
-#                                                  envFiles, gitCrypt, mongoUri, secretScan turn off the template
+#                                                  envFiles, gitCrypt, mongoUri, nonRoot, secretScan turn off the
 #                                                  check's checks, as in every stack.
 #   infra.eks.version            string  none      kubeconform's Kubernetes version (`1.34`); none: the schemas' master
 name: Kheona Skill · CI

@@ -87,7 +87,7 @@ From a repository, this clone is `~/.claude/skills/kheona`: `bash ~/.claude/skil
 | When | Tier | Checks |
 |---|---|---|
 | Session start | `rules` | injects the K-rule digest and what this repository's `full` tier really runs |
-| After every `Write`/`Edit` | `fast` | on the file just touched: K3.6 design-system invariants (from the repository's declared allow-list), K3.2 unjustified suppressions, K5.2 secrets in log statements, an edit to a generated caller |
+| After every `Write`/`Edit` | `fast` | on the file just touched: K3.6 design-system invariants (from the repository's declared allow-list), K3.2 unjustified suppressions, K5.2 secrets in log statements, K5.10 a Dockerfile whose final stage runs as root, an edit to a generated caller |
 | Before `git commit` | `gate` | K3.1 format, K3.1/K3.2 lint and typecheck, across the repository |
 | Before `git push` | `full` | `gate`, plus the K4.1 suite always and the K4.2 floor where the stack can enforce one |
 
@@ -357,6 +357,8 @@ in bootstrap (`.github/scripts/kskill-phase.sh --ship`). On switching, the floor
     values are rotated. A backup or archive is emptied instead: every value the literal `GITLEAKS_SECRET_REPLACED`.
   - **No database connection string** (`mongoUri`): it comes from the environment (the deployment's Secret, locally
     `.env`). A committed URI with credentials or a non-local host fails, reported by file and key, never the URI.
+  - **Every image runs as a non-root user** (`nonRoot`, K5.10): the final stage of every tracked Dockerfile sets
+    `USER` to a numeric UID other than 0. None, `root` or `0` fails (a warning until 2026-12-21); a name warns.
   - **No credential of any kind** (`secretScan`): gitleaks, pinned and checksum-verified, on the committed tree. A
     false positive is allowlisted in `.gitleaks.toml` or `.gitleaksignore` with its reason. Findings name the file,
     line and rule, never the value. A credential ever committed is rotated: history keeps it.
@@ -386,6 +388,13 @@ in bootstrap (`.github/scripts/kskill-phase.sh --ship`). On switching, the floor
   no mail: null MX, `v=spf1 -all`, the same DMARC, an empty `*._domainkey`. Every domain: DNSSEC with its DS at the
   registrar. The only state short of this is a dated alignment step in a tracked issue. Commands:
   [stacks/terraform.md](stacks/terraform.md), "Domains".
+- **K5.10 Every container runs as a non-root user.** The image: the final stage of every Dockerfile sets `USER` to a
+  numeric UID other than 0 (`USER 10001`, or `USER 1000`, the official node images' `node`), so Kubernetes'
+  `runAsNonRoot` can verify it; files the process writes are `chown`ed to it, and it listens on a port above 1023
+  (nginx: the `nginxinc/nginx-unprivileged` image, port 8080). The workload: `runAsNonRoot: true` (plus `runAsUser`
+  where an image names its user), `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, seccomp
+  `RuntimeDefault`, and each namespace labelled `pod-security.kubernetes.io/enforce: restricted` (`baseline` only with
+  the reason restricted cannot pass). Checked by the repository check (image) and the posture audit (workload).
 
 ## K6: review and tracker hygiene
 

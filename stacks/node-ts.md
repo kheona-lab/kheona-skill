@@ -88,7 +88,8 @@ For Dockerised services: the base image is pinned by **digest**, not by a floati
 (`node:22-alpine` moves weekly). `docker build` runs in the deploy, before any rollout, so a broken Dockerfile never ships (the gate
 builds it only where no deploy follows; never on a PR: a PR checks only that `.nvmrc` and the Dockerfile's node
 image agree). The *built* image is tagged with the commit SHA and deployed by digest (K2.9); K8.2 rollback is the
-shared deploy run by hand on the previous tag.
+shared deploy run by hand on the previous tag. The runtime stage ends with `USER 1000` (the image's `node` user, by
+UID) after copying its files with `COPY --chown=1000:1000`, and listens above port 1023 (K5.10; the repository check).
 
 **K2.7 / K2.9 — image to a registry, tagged by commit SHA, deployed by digest.**
 ```bash

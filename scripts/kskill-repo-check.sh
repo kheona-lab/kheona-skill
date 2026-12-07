@@ -17,7 +17,9 @@
 #   8. git-crypt covers every secret file (off with `workflows.ci.skip.gitCrypt` and a reason);
 #   9. no MongoDB connection string in the repository (off with `workflows.ci.skip.mongoUri` and a reason);
 #  10. delivery: where kskill-deliver.yml delivers, each enabled store lane's Fastfile and Appfile exist and the
-#      Fastfile defines the lane .kheona.json names (the store secrets are the setup command's: names only, GitHub's).
+#      Fastfile defines the lane .kheona.json names (the store secrets are the setup command's: names only, GitHub's);
+#  11. every tracked Dockerfile's final stage runs as a non-root user (K5.10): a numeric `USER` other than 0, so
+#      Kubernetes `runAsNonRoot` can verify it; a user by name warns (off with `workflows.ci.skip.nonRoot` and a reason).
 # Exit 1 on any failure.
 # shellcheck disable=SC2016  # why: the single-quoted strings are jq programs; their $names are jq variables
 set -uo pipefail
@@ -28,6 +30,8 @@ ENV_SINCE=2026-10-27
 GITCRYPT_FAILS=2026-11-10
 # Check 9 (no committed MongoDB connection string): its findings only warn before this day (UTC), then fail.
 MONGO_FAILS=2026-11-09
+# Check 11 (an image runs as a non-root user): its findings only warn before this day (UTC), then fail.
+NONROOT_FAILS=2026-12-21
 
 JSON=false
 if [ "${1:-}" = --json ]; then JSON=true; shift; fi
@@ -58,7 +62,7 @@ elif jq empty "$CFG" 2>/dev/null; then rec '{kind: "kheona", state: "valid"}'
 else rec '{kind: "kheona", state: "invalid"}'; fail .kheona.json "not valid JSON"; fi
 
 cd "$REPO" || exit 64
-NOW=$(date +%s)
+NOW=${KSKILL_NOW:-$(date +%s)}  # KSKILL_NOW (epoch seconds): the tests set the day
 skipped() { [ -n "$(cfg ".workflows.ci.skip.$1")" ]; }
 role=$(cfg .role)
 stack=""
@@ -351,12 +355,44 @@ if [ -f .github/workflows/kskill-deliver.yml ] && [ "$(cfg .workflows.cd.enabled
   done
 fi
 
+# 11. K5.10: every image runs as a non-root user. The final stage (the last FROM) is the image; its last USER is the
+# user. None, root or 0 fails; a name (or a variable) only warns: the kubelet cannot prove a name is not root, so
+# `runAsNonRoot` refuses the pod unless the Deployment also sets `runAsUser`. A numeric UID (10001) needs neither.
+if [ -z "$(cfg .workflows.ci.skip.nonRoot)" ]; then
+  nonroot_fails=$(jq -n --arg d "$NONROOT_FAILS" '$d + "T00:00:00Z" | fromdateiso8601')
+  nonroot_bad() { # nonroot_bad <file> <user or empty> <message>
+    rec --arg p "$1" --arg u "$2" --arg m "$3" '{kind: "nonroot", path: $p, user: $u, message: $m}'
+    if [ "$NOW" -lt "$nonroot_fails" ]; then warn "$1" "$3 (an error from $NONROOT_FAILS)"; else fail "$1" "$3"; fi
+  }
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    # Joins continuation lines, drops comments, then keeps the last stage's last USER (its user part, before any :group).
+    user=$(sed -E 's/\r$//' "$f" | awk '
+      /^[[:space:]]*#/ { next }
+      { line = line $0 }
+      /\\[[:space:]]*$/ { sub(/\\[[:space:]]*$/, "", line); next }
+      { if (toupper(line) ~ /^[[:space:]]*FROM[[:space:]]/) { u = ""; seen = 1 }
+        else if (toupper(line) ~ /^[[:space:]]*USER[[:space:]]/) { sub(/^[[:space:]]*[Uu][Ss][Ee][Rr][[:space:]]+/, "", line); sub(/[[:space:]].*$/, "", line); u = line }
+        line = "" }
+      END { if (seen) print (u == "" ? "-" : u) }')
+    [ -n "$user" ] || continue  # no FROM: not a Dockerfile
+    name=${user%%:*}
+    case "$name" in
+      -) nonroot_bad "$f" "" "the final stage sets no USER, so the image runs as root: add a non-root user (alpine: \`adduser -D -u 10001 app\`, then \`USER 10001\`; node images: \`USER 1000\`, their node user; nginx: the nginxinc/nginx-unprivileged image)" ;;
+      root|0) nonroot_bad "$f" "$name" "the final stage's USER is $name: the image runs as root; switch to a non-root numeric UID (\`USER 10001\`)" ;;
+      *[!0-9]*)
+        rec --arg p "$f" --arg u "$name" '{kind: "nonroot", path: $p, user: $u, message: "user by name"}'
+        warn "$f" "the final stage's USER is \"$name\", a name: Kubernetes runAsNonRoot cannot verify it and refuses the pod unless the Deployment sets runAsUser; prefer its numeric UID (\`USER 10001\`)" ;;
+    esac
+  done < <(tracked | grep -E '(^|/)([^/]+\.)?Dockerfile(\.[^/]+)?$' | sort)
+fi
+
 if [ "$JSON" = true ]; then
   jq -s --argjson ok "$([ "$FAIL" = 0 ] && echo true || echo false)" '
     def of($k): map(select(.kind == $k) | del(.kind));
     { ok: $ok, kheonaJson: (map(select(.kind == "kheona"))[0].state // "absent"),
       callers: of("callers"), undeclared: (of("undeclared") | map(.path)), pat: (of("pat") | map(.path)),
-      dsn: (of("dsn") | map(.path)), config: (of("config") | map(.path)), env: of("env"), gitCrypt: of("gitcrypt"), mongo: of("mongo"), delivery: of("delivery"), jobs: (of("job") | map(.job)),
+      dsn: (of("dsn") | map(.path)), config: (of("config") | map(.path)), env: of("env"), gitCrypt: of("gitcrypt"), mongo: of("mongo"), nonRoot: of("nonroot"), delivery: of("delivery"), jobs: (of("job") | map(.job)),
       errors: of("error"), warnings: of("warning") }' "$EVENTS"
 elif [ "$FAIL" = 0 ]; then
   echo "kheona-skill repository check: OK"
