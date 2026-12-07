@@ -28,7 +28,10 @@ const server = createServer((req, res) => {
   if (u.includes('/issues/?query=')) return send(issues);
   if (u.includes('/releases/')) return send(releases);
   const m = u.match(/issues\/(\d+)\/events\/latest/);
-  if (m) return send({ dateCreated: '2026-12-05T00:00:00Z', tags: [{ key: 'release', value: 'app@1.4.0' }], entries: [] });
+  if (m) return send({ dateCreated: '2026-12-05T00:00:00Z', tags: [{ key: 'release', value: 'app@1.4.0' }],
+    contexts: { device: { model: 'phone', type: 'device' }, failure: { detail: 'x'.repeat(400), elapsedMs: 12, nested: { a: 1 }, type: 'default' } },
+    entries: [{ type: 'breadcrumbs', data: { values: [{ timestamp: 't', category: 'http', message: '', level: 'warning',
+      data: { method: 'POST', url: 'https://api.example/oauth/token?code=secret#f', status_code: 400, body: 'b' } }] } }] });
   res.writeHead(404); res.end('{}');
 });
 server.listen(0, '127.0.0.1', () => console.log(server.address().port));
@@ -73,6 +76,8 @@ check "quiet: APP-2 waiting (1 of 3)" "$(jq -c '[.quiet[] | select(.shortId=="AP
 check "... and not closed" "$(grep -c 'issue close 11' gh.log)" '^0$'
 check "recurring: APP-3 alone (cap 1, largest growth)" "$(jq -c '[.recurring[] | .shortId, .before, .events]' sentry.json)" '^\["APP-3",10,45\]$'
 check "... with its latest event" "$(jq -r '.recurring[0].event.release' sentry.json)" '^app@1.4.0$'
+check "... the app's own context, cut short, SDK contexts left out" "$(jq -c '.recurring[0].event.contexts | [keys, (.failure.detail|length), .failure.elapsedMs, (.failure|has("nested")), (.failure|has("type"))]' sentry.json)" '^\[\["failure"\],300,12,false,false\]$'
+check "... a breadcrumb's data: method, URL without its query, status" "$(jq -c '.recurring[0].event.breadcrumbs[0].data' sentry.json)" '^\{"method":"POST","status_code":"400","url":"https://api.example/oauth/token"\}$'
 check "... no id or GitHub text left in the file" "$(jq -r '[.recurring[0].id, .issues[0].known[0].text] | map(. == null) | all' sentry.json)" '^true$'
 check "summary names both" "$(cat collect.out)" '1 recurring unverified, 1 closed as quiet'
 

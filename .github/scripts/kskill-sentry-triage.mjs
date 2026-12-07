@@ -77,7 +77,8 @@ async function sentryAll(base, token, path) {
   return all;
 }
 
-// The latest event, reduced to what classifies it (environment, release, device) and locates the cause.
+// The latest event, reduced to what classifies it (environment, release, device) and locates the cause: the app's own
+// contexts and the breadcrumbs' data included, where a deliberate report keeps its evidence.
 function trimEvent(e) {
   const tag = (k) => (e.tags || []).find((t) => t.key === k)?.value ?? null;
   const exc = (e.entries || []).find((x) => x.type === 'exception')?.data?.values || [];
@@ -90,7 +91,35 @@ function trimEvent(e) {
     user: !!e.user, exception: last ? `${last.type || ''}: ${last.value || ''}`.trim() : (e.title || null), frames,
     stack: exc.map((v) => ({ type: v.type, value: v.value,
       frames: (v.stacktrace?.frames || []).slice(-15).map((f) => ({ file: f.filename, line: f.lineNo, fn: f.function, inApp: f.inApp })) })),
-    breadcrumbs: crumbs.map((b) => ({ at: b.timestamp, category: b.category, message: b.message, level: b.level })) };
+    contexts: appContexts(e.contexts),
+    breadcrumbs: crumbs.map((b) => ({ at: b.timestamp, category: b.category, message: b.message, level: b.level,
+      ...(crumbData(b.data) && { data: crumbData(b.data) }) })) };
+}
+
+// The contexts the app set itself (a reported error's own details), not the ones every SDK sends: scalar values only,
+// each cut to 300 characters.
+const SDK_CONTEXTS = new Set(['app', 'browser', 'culture', 'device', 'os', 'runtime', 'trace', 'gpu', 'response',
+  'state', 'flutter_context', 'dart_context', 'missing_instrumentation', 'profile', 'replay', 'feedback', 'user']);
+function appContexts(contexts = {}) {
+  const out = {};
+  for (const [name, values] of Object.entries(contexts || {})) {
+    if (SDK_CONTEXTS.has(name) || !values || typeof values !== 'object') continue;
+    const kept = Object.fromEntries(Object.entries(values)
+      .filter(([k, v]) => k !== 'type' && v !== null && ['string', 'number', 'boolean'].includes(typeof v))
+      .map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 300) : v]));
+    if (Object.keys(kept).length) out[name] = kept;
+  }
+  return out;
+}
+
+// What an HTTP or navigation breadcrumb says in its data, where its message is empty: method, URL without its query
+// (it may carry tokens) and status.
+function crumbData(data) {
+  if (!data || typeof data !== 'object') return null;
+  const out = {};
+  for (const k of ['method', 'status_code', 'reason', 'from', 'to']) if (data[k] != null) out[k] = String(data[k]).slice(0, 120);
+  if (typeof data.url === 'string') out.url = data.url.split(/[?#]/)[0].slice(0, 200);
+  return Object.keys(out).length ? out : null;
 }
 
 const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
