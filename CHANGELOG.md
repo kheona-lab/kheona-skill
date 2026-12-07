@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.17.0](https://github.com/kheona-lab/kheona-skill/compare/v2.16.0...v2.17.0) (2026-12-07)
+
+
+### Features
+
+* **sentry-triage:** file no-fix Sentry issues as waiting on a person ([#138](https://github.com/kheona-lab/kheona-skill/issues/138)) ([3b9f533](https://github.com/kheona-lab/kheona-skill/commit/3b9f5333e5964e092c115627f91ead891a65329e))
+
+
+### Bug Fixes
+
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.19.1 ([#136](https://github.com/kheona-lab/kheona-skill/issues/136)) ([ab88b7d](https://github.com/kheona-lab/kheona-skill/commit/ab88b7dba69bed5eb5116ff59c9f78c34c732857))
+
 ## [2.16.0](https://github.com/kheona-lab/kheona-skill/compare/v2.15.0...v2.16.0) (2026-12-07)
 
 
