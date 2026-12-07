@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.1](https://github.com/kheona-lab/kheona-skill/compare/v2.14.0...v2.14.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#126](https://github.com/kheona-lab/kheona-skill/issues/126)) ([70fb37c](https://github.com/kheona-lab/kheona-skill/commit/70fb37cce9e5be3995abbb588d10dc7bf16b8783))
+
 ## [2.14.0](https://github.com/kheona-lab/kheona-skill/compare/v2.13.7...v2.14.0) (2026-12-06)
 
 
