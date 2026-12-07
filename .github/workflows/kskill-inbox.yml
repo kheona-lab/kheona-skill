@@ -768,7 +768,8 @@ jobs:
   #    fixed with a merged PR), resolved (fixed without a PR) or ignored until it escalates (sentry-noise, not planned),
   #    with a comment linking GitHub. Nobody resolves Sentry by hand any more.
   #    Also deterministic: an open issue with `Waiting on: no recurrence in <k> releases, then close` is closed as
-  #    completed once <k> releases came out after its last event (`quiet`); an open UNVERIFIED issue whose event count
+  #    completed once <k> releases came out after its last event, one with `... in <d> days, then close` (a cause
+  #    outside the code) once its last event is <d> days old (`quiet`); an open UNVERIFIED issue whose event count
   #    grew past the one its first line recorded, with no open PR, is `recurring` (at most MAX_INVESTIGATE).
   #    Every open issue naming a Sentry issue gets the label `bug` if it lacks it (`labelled`).
   # 2. Triage (Claude Code): EVERY new Sentry issue this run, and at most MAX_PRS fix
@@ -946,7 +947,10 @@ jobs:
                UNVERIFIED and what would settle it), What "done" looks like. A one-off whose frames never reach
                this repository's code (an OS or framework stall, one event): end the body with the line
                "Waiting on: no recurrence in 3 releases, then close" exactly; the collect step closes it once three
-               releases pass without a new event, and Sentry reopens it if one comes. A `regressed` one: reopen its closed
+               releases pass without a new event, and Sentry reopens it if one comes. A root cause outside the code
+               (configuration, a secret, infrastructure, data: fixed with no PR and no release): end the body with
+               the line "Waiting on: no recurrence in 7 days, then close" exactly; the collect step closes it once
+               the Sentry issue has gone 7 days without an event. A `regressed` one: reopen its closed
                issue with a comment carrying the same first line, and add `bug` if it lacks it; no new issue.
                Noise: the same first line, then why it is noise and "The next triage run ignores it in Sentry
                until it escalates."; labels
