@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.18.0](https://github.com/kheona-lab/kheona-skill/compare/v2.17.0...v2.18.0) (2026-12-07)
+
+
+### Features
+
+* **k5.10:** every container image runs as a non-root user ([#139](https://github.com/kheona-lab/kheona-skill/issues/139)) ([d8d9976](https://github.com/kheona-lab/kheona-skill/commit/d8d99764e84056185725d150c1cbdc682b96d85e))
+
 ## [2.17.0](https://github.com/kheona-lab/kheona-skill/compare/v2.16.0...v2.17.0) (2026-12-07)
 
 
