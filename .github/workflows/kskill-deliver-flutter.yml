@@ -15,7 +15,8 @@
 #   - dry_run (kheona-skill's self-test, from a pull request too): the release check, the settings, then each lane up
 #     to signing (checkout, the secrets check, which only reports, the build number and name), then stops: no gate, no
 #     toolchain, nothing built, signed or uploaded. Both lanes run on Linux then: no macOS minutes.
-# Both store lanes `needs:` the repository's gate, `Kheona Skill · CI`, run in full inside this run.
+# Both store lanes `needs:` the repository's gate, `Kheona Skill · CI`, run inside this run (it passes at once when a
+# green PR run tested the tag's exact tree: kskill-tested-tree.sh).
 # Never: commits back, looks a build number up from a store, carries a paths-ignore.
 #
 # The build number is the commit count of the ref on main (+ an offset), the same on both stores
@@ -245,7 +246,7 @@ jobs:
     uses: ./.github/workflows/kskill-ci.yml
     permissions:
       contents: read
-      actions: read            # the gate's tested-tree lookup (never reused here: only a push to main reuses)
+      actions: read            # the gate's tested-tree lookup: a tag on main reuses the green PR run of its tree
       id-token: write
     with:
       stack: ${{ inputs.stack }}

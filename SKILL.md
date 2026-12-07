@@ -198,8 +198,9 @@ current version, with nothing hand-edited: `node scripts/kskill-callers.mjs chec
   rulesets** (`403 Upgrade to GitHub Pro`): record the gate as advisory by platform constraint, not a FAIL to retry. A
   deploy still `needs:` its gate, so what is unprotected is the push, not the deploy ([docs/free-plan.md](docs/free-plan.md)).
 - **K2.2 Deploy and publish jobs need the gate and never run from a pull request.** The gate runs once per tree: on a
-  push to `main` it passes at once when a green PR run tested that exact tree (`.github/scripts/kskill-tested-tree.sh`),
-  and runs in full otherwise. A version tag always runs it in full. Never skipped when unsure.
+  push to `main`, or of a version tag on `main`, it passes at once when a green PR run tested that exact tree
+  (`.github/scripts/kskill-tested-tree.sh`), and runs in full otherwise; release-please's release PR, when it changes
+  only release notes and `version` lines, reuses the green run of its base's tree. Never skipped when unsure.
 - **K2.3 Signing and deploy credentials are inventoried**: where each lives, when it expires, how to regenerate it.
   Anything unrecoverable (a keystore, a root key) has an off-machine backup. Every secret a workflow references exists,
   and every one that exists is referenced. Prefer OIDC (`awsRoleArn`, the token broker) to stored keys: no repository

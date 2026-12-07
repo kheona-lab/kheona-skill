@@ -40,8 +40,9 @@
 #                                            (kskill-main.yml calls this gate once per push).
 #   timeoutMinutes  integer 30               timeout of "Check, build and test".
 #   coveragePath    string  "coverage/"      the raw coverage report uploaded as the `coverage` artifact.
-# Once per tree (kskill-tested-tree.sh): a push to the default branch (kskill-main.yml's call) whose tree a green
-# `Kheona Skill · PR` run tested, runs only its first job; a version tag and dispatches always run in full.
+# Once per tree (kskill-tested-tree.sh): a push to the default branch (kskill-main.yml's call) or of a version tag on it
+# whose tree a green `Kheona Skill · PR` run tested, and release-please's version-only release PR (its base's tree),
+# run only their first job; a dispatch always runs in full.
 # .kheona.json `phase` (kskill-phase.sh): "bootstrap" runs the tests that exist (no `test` script: none yet, not
 # a failure) and reports the coverage threshold without failing on it; "established" (the default) gates both. A run
 # on a version tag (the production deploy's gate) fails while the repository is in bootstrap.
@@ -141,7 +142,7 @@ jobs:
 
       # once per tree: a pull_request run records the tree it tests; a push to the default branch whose tree a
       # green Kheona Skill · PR run already tested skips the rest of this gate (kskill-tested-tree.sh says exactly when;
-      # never on a tag, never when unsure).
+      # a version tag on the default branch and release-please's version-only release PR too; never when unsure).
       - name: Record the tested tree
         id: tree
         if: github.event_name == 'pull_request'
@@ -158,12 +159,13 @@ jobs:
 
       - name: Look for a green PR run of this tree
         id: reuse
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" find
 
       # every caller as this version expects it, every other workflow declared.

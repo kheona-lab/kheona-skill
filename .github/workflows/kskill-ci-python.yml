@@ -11,8 +11,9 @@
 # Called, never triggered by a push of its own: by `Kheona Skill · PR` on every pull request (kskill-pr.yml, never
 # filtered by base branch), by `Kheona Skill · Main` on every push to main (kskill-main.yml) and by the production
 # deploy (`uses: ./.github/workflows/kskill-ci.yml`, which runs this file where the stack it reads is python, `needs:`); by hand.
-# Once per tree (kskill-tested-tree.sh): a push to the default branch (kskill-main.yml's call) whose tree a green
-# `Kheona Skill · PR` run tested, runs only its first job; a version tag and dispatches always run in full.
+# Once per tree (kskill-tested-tree.sh): a push to the default branch (kskill-main.yml's call) or of a version tag on it
+# whose tree a green `Kheona Skill · PR` run tested, and release-please's version-only release PR (its base's tree),
+# run only their first job; a dispatch always runs in full.
 # It never pushes, publishes or deploys anything; it only reads. Secrets read: KSKILL_TOKEN_BROKER_URL (the automation App, repository check only).
 # Python version: read from .python-version, Pipfile [requires] or pyproject requires-python (never set here).
 # Tools (ruff, black, pylint, mypy, pip-audit, pytest-cov) come from the repository's locked dev packages,
@@ -94,7 +95,7 @@ jobs:
 
       # once per tree: a pull_request run records the tree it tests; a push to the default branch whose tree a
       # green Kheona Skill · PR run already tested skips the rest of this gate (kskill-tested-tree.sh says exactly when;
-      # never on a tag, never when unsure).
+      # a version tag on the default branch and release-please's version-only release PR too; never when unsure).
       - name: Record the tested tree
         id: tree
         if: github.event_name == 'pull_request'
@@ -111,12 +112,13 @@ jobs:
 
       - name: Look for a green PR run of this tree
         id: reuse
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" find
 
       # every caller as this version expects it, every other workflow declared.

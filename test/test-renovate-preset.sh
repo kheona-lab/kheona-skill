@@ -139,6 +139,7 @@ check "... matches the actions, the preset, the header and the npm dependency" \
   "$(K="$K" node -e 'const r=JSON.parse(process.env.K)[0].matchDepNames[0];const re=new RegExp(r.slice(1,-1));console.log(["owner/kheona-skill","owner/kheona-skill/.github/workflows/kskill-pr.yml","kheona-skill","kheona-skill-extra","other/lib"].map(d=>re.test(d)).join(","))')" 'true,true,true,false,false'
 check "... a major stays in it (no renovate/major-kheona-skill)"  "$(jq -r '.[0].separateMajorMinor' <<<"$K")" false
 check "... and is not a draft"                                     "$(jq -r '.[0].draftPR' <<<"$K")" false
+check "... opened or moved once a night, not per release"          "$(jq -c '.[0].schedule' <<<"$K")" '["* 0-5 * * *"]'
 check "... after the majors' rule, so it wins"                     "$(jq -r '[.packageRules[] | .groupSlug] | (index("kheona-skill") > index("all"))' "$P")" true
 echo "$pass passed, $failn failed"
 [ "$failn" -eq 0 ]
