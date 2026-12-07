@@ -770,11 +770,13 @@ jobs:
   #    Also deterministic: an open issue with `Waiting on: no recurrence in <k> releases, then close` is closed as
   #    completed once <k> releases came out after its last event, one with `... in <d> days, then close` (a cause
   #    outside the code) once its last event is <d> days old (`quiet`); an open UNVERIFIED issue whose event count
-  #    grew past the one its first line recorded, with no open PR, is `recurring` (at most MAX_INVESTIGATE).
-  #    Every open issue naming a Sentry issue gets the label `bug` if it lacks it (`labelled`).
+  #    grew past the one its Sentry line recorded, with no open PR, is `recurring` (at most MAX_INVESTIGATE).
+  #    Every open issue naming a Sentry issue gets the label `bug` if it lacks it, and `waiting` when its body opens
+  #    with `Waiting on:` (`labelled`).
   # 2. Triage (Claude Code): EVERY new Sentry issue this run, and at most MAX_PRS fix
   #    PRs, the open issues of the fix queue (label `sentry: fix deferred`) first. Each classified from its event, never
-  #    its title. Every issue it files is labelled `bug`. Real (UNVERIFIED stays Real) -> one GitHub issue whose first line links Sentry, then at most one PR
+  #    its title. Every issue it files is labelled `bug`; one with no code fix (cause outside the code, or UNVERIFIED,
+  #    and no PR) opens with `Waiting on: Guillaume (<action>)`, labelled `waiting`, for the map's "Needs you". Real (UNVERIFIED stays Real) -> one GitHub issue whose first line links Sentry, then at most one PR
   #    `fix/sentry-<slug>` (a test that fails without the fix, this repository's gate green), pushed with the App token
   #    so CI runs on it; a fixable one past MAX_PRS is labelled `sentry: fix deferred` and gets its PR in a later run; a
   #    judgement call is filed as options, no PR. Noise -> one issue closed at once, labelled sentry-noise, saying why
@@ -782,7 +784,7 @@ jobs:
   #    fix to code identical in the parent goes to the PARENT (no organisation-specific value there) and the fork gets a
   #    tracking issue. Each `recurring` issue is investigated in the code (from the framework frames to the app code
   #    that reaches them): a PR only with a test that reproduces the exact error and passes with the fix; otherwise a
-  #    comment saying what was ruled out, and its first line brought up to date so it waits for new events.
+  #    comment saying what was ruled out, and its Sentry line brought up to date so it waits for new events.
   # 3. The outcome (result.json, with sentry.json and triage.json) is the artifact `sentry-triage` (7 days): the doctor
   #    reads it for its log and the map.
   # It NEVER merges (Kheona Skill · PR merges a fix/sentry-* PR only once CI and Claude's review passed it), never adds the automerge label, never pushes to the default
@@ -943,16 +945,21 @@ jobs:
             `gh label create bug --color d73a4a --description "Something isn't working"`), next to its other labels.
             2. Real or unverified: one GitHub issue (`gh issue create`, labels `kheona` and `bug`, created if missing). Body
                line 1, exactly: "Sentry: [<shortId>](<url>) — <users> users / <events> events, last seen <date>,
-               <release>." then: What's wrong, Evidence (frames, tags, breadcrumbs), Root cause (path:line, or
+               <release>." (the Sentry line) then: What's wrong, Evidence (frames, tags, breadcrumbs), Root cause (path:line, or
                UNVERIFIED and what would settle it), What "done" looks like. A one-off whose frames never reach
                this repository's code (an OS or framework stall, one event): end the body with the line
                "Waiting on: no recurrence in 3 releases, then close" exactly; the collect step closes it once three
                releases pass without a new event, and Sentry reopens it if one comes. A root cause outside the code
                (configuration, a secret, infrastructure, data: fixed with no PR and no release): end the body with
                the line "Waiting on: no recurrence in 7 days, then close" exactly; the collect step closes it once
-               the Sentry issue has gone 7 days without an event. A `regressed` one: reopen its closed
-               issue with a comment carrying the same first line, and add `bug` if it lacks it; no new issue.
-               Noise: the same first line, then why it is noise and "The next triage run ignores it in Sentry
+               the Sentry issue has gone 7 days without an event. No code fix from this run (a root cause outside
+               the code, or UNVERIFIED, and no PR): the issue waits on a person, so body line 1 becomes, exactly,
+               "Waiting on: Guillaume (<the one action a person must take>)" (set the secret, restore the service,
+               check what would settle the root cause), the Sentry line moves to line 2, and the issue also gets the
+               label `waiting` (created if missing): the map's "Needs you" lists it. A PR opened for it later: drop
+               that line and the label. A `regressed` one: reopen its closed
+               issue with a comment carrying the same Sentry line, and add `bug` if it lacks it; no new issue.
+               Noise: the same Sentry line first, then why it is noise and "The next triage run ignores it in Sentry
                until it escalates."; labels
                `sentry-noise` and `bug` (created if missing), then close it (`gh issue close --reason "not planned"`). No PR.
             3. Real with a root cause supported by the evidence, and a small fix: at most one PR. Branch
@@ -970,7 +977,7 @@ jobs:
                test that reproduces the exact error the event shows, mounted the way the app mounts it. Only if that
                test fails without your fix and passes with it, and the gate is green: one PR as in step 3 (it counts
                against the ${{ env.MAX_PRS }} PRs; past them, label it "sentry: fix deferred"). Otherwise comment on
-               the issue what you ruled out and what would settle it. Either way, edit the issue body's first line to
+               the issue what you ruled out and what would settle it. Either way, edit the issue body's Sentry line to
                the current counts ("<users> users / <events> events, last seen <date>, <release>.") and add `bug` if it
                lacks it: the next run looks again only if it grows. Record it in triage.json with op "investigated".
             In a fork (`parent` set): `git fetch https://github.com/<parent>.git <its default branch>` and

@@ -3,7 +3,7 @@
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # kskill-sentry-triage.mjs collect and result against a fake Sentry (a local HTTP server) and a fake gh: quiet issues
 # closed once enough releases passed, recurring UNVERIFIED issues listed for the triage (capped, by growth), open
-# Sentry issues labelled bug.
+# Sentry issues labelled bug, and waiting when the body opens with a `Waiting on:` line (the Sentry line second).
 set -uo pipefail
 unset GITHUB_ACTIONS
 HERE=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d)
@@ -49,14 +49,16 @@ first() { printf 'Sentry: [%s](https://sentry.example/issues/%s/) — 1 users / 
 UNV=$'\n\n## Root cause\nUNVERIFIED. Framework frames only.'
 QUIET3=$'\n\nWaiting on: no recurrence in 3 releases, then close'
 DAYS7=$'\n\nWaiting on: no recurrence in 7 days, then close'
+WAIT=$'Waiting on: Guillaume (check the node)\n'
 node -e '
-const [a1, a2, a3, a4, a5, a6, unv, q3, a7, a8, d7] = process.argv.slice(1);
+const [a1, a2, a3, a4, a5, a6, unv, q3, a7, a8, d7, w] = process.argv.slice(1);
 const i = (n, body, extra = {}) => ({ number: n, html_url: `https://github.example/o/app/issues/${n}`, state: "open", title: `t${n}`, body, labels: [], ...extra });
 console.log(JSON.stringify([[
-  i(10, a1 + q3), i(11, a2 + q3), i(12, a3 + unv), i(13, a4 + unv), i(14, a5 + unv, { labels: [{ name: "bug" }] }), i(16, a6 + unv),
+  i(10, a1 + q3), i(11, a2 + q3), i(12, a3 + unv), i(13, w + a4 + unv), i(14, a5 + unv, { labels: [{ name: "bug" }] }), i(16, w + a6 + unv),
+  i(21, w + a2, { labels: [{ name: "bug" }, { name: "waiting" }] }),
   i(17, a2, { state: "closed" }), i(19, a7 + d7, { labels: [{ name: "bug" }] }), i(20, a8 + d7, { labels: [{ name: "bug" }] }),
   i(15, "Fixes #14. APP-5", { pull_request: { merged_at: null } }),
-]]));' "$(first APP-1 1 1)" "$(first APP-2 2 1)" "$(first APP-3 3 10)" "$(first APP-4 4 10)" "$(first APP-5 5 10)" "$(first APP-6 6 10)" "$UNV" "$QUIET3" "$(first APP-7 7 2)" "$(first APP-8 8 2)" "$DAYS7" > "$T/issues.json"
+]]));' "$(first APP-1 1 1)" "$(first APP-2 2 1)" "$(first APP-3 3 10)" "$(first APP-4 4 10)" "$(first APP-5 5 10)" "$(first APP-6 6 10)" "$UNV" "$QUIET3" "$(first APP-7 7 2)" "$(first APP-8 8 2)" "$DAYS7" "$WAIT" > "$T/issues.json"
 mkdir -p "$T/bin"
 cat > "$T/bin/gh" <<SH
 #!/usr/bin/env bash
@@ -91,12 +93,14 @@ check "... the app's own context, cut short, SDK contexts left out" "$(jq -c '.r
 check "... a breadcrumb's data: method, URL without its query, status" "$(jq -c '.recurring[0].event.breadcrumbs[0].data' sentry.json)" '^\{"method":"POST","status_code":"400","url":"https://api.example/oauth/token"\}$'
 check "... no id or GitHub text left in the file" "$(jq -r '[.recurring[0].id, .issues[0].known[0].text] | map(. == null) | all' sentry.json)" '^true$'
 check "summary names both" "$(cat collect.out)" '1 recurring unverified, 2 closed as quiet'
-check "bug: the label ensured once, with its colour" "$(grep -c '^label create bug -R o/app --color d73a4a --description' gh.log)" '^1$'
-check "bug: added to each open Sentry issue lacking it (not the one closed as quiet, the labelled one, the closed one, the PR)" \
-  "$(grep '^issue edit' gh.log | awk '{print $3}' | sort -n | tr '\n' ' ')" '^11 12 13 16 $'
-check "bug: recorded, a refused edit as failed with its reason" "$(jq -c '[.labelled[] | [.shortId, .op]]' sentry.json) $(jq -r '.labelled[] | select(.op=="failed") | .error' sentry.json)" \
-  '^\[\["APP-2","labelled"\],\["APP-3","labelled"\],\["APP-4","labelled"\],\["APP-6","failed"\]\] HTTP 403: no access$'
-check "summary counts the labelled" "$(cat collect.out)" '3 labelled bug'
+check "labels: each ensured once, with its colour" "$(grep -c '^label create bug -R o/app --color d73a4a --description' gh.log) $(grep -c '^label create waiting -R o/app --color FBCA04 --description' gh.log)" '^1 1$'
+check "bug: added to each open Sentry issue lacking it (not the one closed as quiet, the labelled ones, the closed one, the PR)" \
+  "$(grep -- '--add-label bug$' gh.log | awk '{print $3}' | sort -n | tr '\n' ' ')" '^11 12 13 16 $'
+check "waiting: added where the body opens with Waiting on: (not where it is there already)" \
+  "$(grep -- '--add-label waiting$' gh.log | awk '{print $3}' | sort -n | tr '\n' ' ')" '^13 16 $'
+check "labels: recorded, a refused edit as failed with its reason" "$(jq -c '[.labelled[] | [.shortId, .label, .op]]' sentry.json) $(jq -r '[.labelled[] | select(.op=="failed") | .error] | unique[]' sentry.json)" \
+  '^\[\["APP-2","bug","labelled"\],\["APP-3","bug","labelled"\],\["APP-4","bug","labelled"\],\["APP-4","waiting","labelled"\],\["APP-6","bug","failed"\],\["APP-6","waiting","failed"\]\] HTTP 403: no access$'
+check "summary counts the labelled" "$(cat collect.out)" '3 labelled bug, 1 waiting'
 
 # Without a cap the unchanged one and the one with an open PR still stay out.
 : > gh.log
@@ -108,7 +112,7 @@ echo '{"handled": [{"shortId": "APP-3", "bucket": "real", "op": "investigated", 
 node "$HERE/.github/scripts/kskill-sentry-triage.mjs" result --dir "$T" > result.out 2>&1
 check "result: triage done (recurring counts as work)" "$(jq -r .triage result.json)" '^done$'
 check "result: investigated and quiet counted" "$(jq -c '[.recurring, .investigated, .quietClosed]' result.json)" '^\[2,1,2\]$'
-check "result: labelled counted" "$(jq -r .labelled result.json)" '^3$'
+check "result: labelled counted" "$(jq -r .labelled result.json)" '^4$'
 check "result summary" "$(head -1 result.out)" '1/2 recurring investigated, 2 closed as quiet'
 check "result: a days-closed line says days" "$(cat result.out)" 'APP-7 quiet closed .*\([0-9]+/7 days since 2020-01-01'
 
