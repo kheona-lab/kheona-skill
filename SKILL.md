@@ -442,6 +442,9 @@ in bootstrap (`.github/scripts/kskill-phase.sh --ship`). On switching, the floor
   filed and closed (`sentry-noise`), fix PRs (`fix/sentry-<slug>`, a test that fails without the fix, the gate green),
   at most three per run, the rest labelled `sentry: fix deferred`. Sentry then follows GitHub: resolved in the next
   release when a merged PR names it, resolved when closed as fixed, ignored until it escalates when closed as noise.
+  A one-off that never reaches the repository's code is filed with `Waiting on: no recurrence in 3 releases, then
+  close` and closed by the job once three releases pass without an event. An UNVERIFIED issue that keeps firing is
+  investigated again in the code (at most two a run): a fix PR only with a test reproducing the exact error.
   **It never merges.** In a fork, a fix to code shared with the parent goes to the parent.
 - **K8.6 A store-delivered app can be told to update, from its first release.** A version already installed can
   only be retired if it was built to ask, so this ships before the first store release.
