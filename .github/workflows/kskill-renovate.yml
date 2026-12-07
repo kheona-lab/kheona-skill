@@ -174,13 +174,13 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run Renovate
-        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
+        uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
         env:
           LOG_LEVEL: ${{ inputs.dry_run && 'debug' || 'info' }}
         with:
           token: ${{ steps.owner.outputs.token }}
           configurationFile: ${{ runner.temp }}/renovate/renovate-${{ matrix.owner }}.json
-          renovate-version: "45.6.3"
+          renovate-version: "45.17.1"
           additional-env-list: |
             GIT_CONFIG_COUNT
             GIT_CONFIG_KEY_0
