@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.16.0](https://github.com/kheona-lab/kheona-skill/compare/v2.15.0...v2.16.0) (2026-12-07)
+
+
+### Features
+
+* **sentry-triage:** close issues caused outside the code after 7 quiet days ([#135](https://github.com/kheona-lab/kheona-skill/issues/135)) ([9fe7925](https://github.com/kheona-lab/kheona-skill/commit/9fe79259b950048783a9ad174b9a99605b7df2fc))
+* **sentry-triage:** label every Sentry issue `bug` ([#133](https://github.com/kheona-lab/kheona-skill/issues/133)) ([0e4e425](https://github.com/kheona-lab/kheona-skill/commit/0e4e4254c61923adfb6e2856d71eb51294e5b668))
+
 ## [2.15.0](https://github.com/kheona-lab/kheona-skill/compare/v2.14.2...v2.15.0) (2026-12-07)
 
 
