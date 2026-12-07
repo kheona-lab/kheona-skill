@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.2](https://github.com/kheona-lab/kheona-skill/compare/v2.14.1...v2.14.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.18.1 ([#128](https://github.com/kheona-lab/kheona-skill/issues/128)) ([8b3b1dc](https://github.com/kheona-lab/kheona-skill/commit/8b3b1dc86b78175982eeca15f2b52bf989d89b62))
+
 ## [2.14.1](https://github.com/kheona-lab/kheona-skill/compare/v2.14.0...v2.14.1) (2026-12-07)
 
 
