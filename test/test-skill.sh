@@ -71,6 +71,14 @@ echo '{"designSystem":{"allow":{"element":["src/ui/*"]}}}' > "$T/r/.kheona.json"
 check "fast: designSystem declared, a raw <button>" "$(in_repo fast "$T/r/src/c.tsx")" 'K3\.6 .*raw <button>'
 mkdir -p "$T/r/src/ui"; cp "$T/r/src/c.tsx" "$T/r/src/ui/button.tsx"
 check "fast: ... allowed in the file that defines it" "$(in_repo fast "$T/r/src/ui/button.tsx")" '.' absent
+rm "$T/r/.kheona.json"
+printf 'FROM node:24-alpine AS build\nUSER 1000\nFROM node:24-alpine\nCMD ["node","x"]\n' > "$T/r/Dockerfile"
+check "fast: a Dockerfile whose final stage runs as root" "$(in_repo fast "$T/r/Dockerfile")" 'K5\.10 .*runs as root'
+printf 'FROM node:24-alpine\nUSER node\n' > "$T/r/Dockerfile"
+check "fast: ... a USER by name" "$(in_repo fast "$T/r/Dockerfile")" 'K5\.10 .*a name'
+printf 'FROM node:24-alpine\nUSER 1000:1000\n' > "$T/r/Dockerfile"
+check "fast: ... a numeric non-root USER, nothing" "$(in_repo fast "$T/r/Dockerfile")" '.' absent
+rm "$T/r/Dockerfile"
 echo '{"tiers":{"fast":false}}' > "$T/r/.kheona.json"
 check "fast: switched off with tiers.fast false" "$(in_repo fast "$T/r/src/a.ts")" '.' absent
 rm "$T/r/.kheona.json"

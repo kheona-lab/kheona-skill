@@ -55,6 +55,29 @@ printf 'platform :ios do\n  lane :store do\n  end\nend\n' > ios/fastlane/Fastfil
 out=$(bash "$K" --json . "$HERE"); check "... every lane defined: no delivery finding" "$(jq -c .delivery <<<"$out")" '^\[\]$'
 echo '{"role":"library","workflows":{"local":{"mine.yml":"our own","kskill-deliver.yml":"t"},"cd":{"enabled":false}}}' > .kheona.json; rm -rf android ios; git add -A
 out=$(bash "$K" --json . "$HERE"); check "... workflows.cd.enabled false: nothing checked" "$(jq -c .delivery <<<"$out")" '^\[\]$'
+# 11. K5.10: the final stage runs as a non-root user.
+printf '.env\n.env.*\n' > .dockerignore
+printf 'FROM node:24-alpine AS build\nUSER 1000\nFROM node:24-alpine\nCMD ["node","x"]\n' > Dockerfile; git add -A
+nr() { KSKILL_NOW=$1 bash "$K" --json . "$HERE"; }
+late=$(jq -n '"2027-01-01T00:00:00Z" | fromdateiso8601')
+out=$(nr "$late"); rc=$?
+check "non-root: a USER in an earlier stage only: fails" "$rc $(jq -c '[.nonRoot[] | .path + " " + .user]' <<<"$out")" '^1 \["Dockerfile "\]$'
+out=$(nr "$(jq -n '"2026-12-08T00:00:00Z" | fromdateiso8601')"); rc=$?
+check "... before the cut-over day it only warns" "$rc $(jq -r '.warnings[] | select(.file == "Dockerfile") | .message' <<<"$out")" '^0 the final stage sets no USER.*an error from'
+printf 'FROM node:24-alpine\nUSER 0:0\n' > Dockerfile; git add -A
+out=$(nr "$late"); rc=$?
+check "... USER 0 fails" "$rc $(jq -r '.nonRoot[0].user' <<<"$out")" '^1 0$'
+printf 'FROM alpine:3\nRUN adduser -D \\\n  -u 10001 app\n# USER root\nUSER app\n' > Dockerfile; git add -A
+out=$(nr "$late"); rc=$?
+check "... a user by name only warns" "$rc $(jq -r '.warnings[] | select(.file == "Dockerfile") | .message' <<<"$out")" '^0 .*"app", a name'
+mkdir -p services; printf 'FROM alpine:3\nUSER root\nRUN true\nUSER 10001:10001\n' > services/x.Dockerfile
+printf 'FROM alpine:3\nUSER 10001\n' > Dockerfile; git add -A
+out=$(nr "$late"); rc=$?
+check "... a numeric UID in every Dockerfile passes" "$rc $(jq -c .nonRoot <<<"$out")" '^0 \[\]$'
+printf 'FROM alpine:3\n' > Dockerfile; echo '{"role":"library","workflows":{"local":{"mine.yml":"our own","kskill-deliver.yml":"t"},"cd":{"enabled":false},"ci":{"skip":{"nonRoot":"a test"}}}}' > .kheona.json; git add -A
+out=$(nr "$late"); rc=$?
+check "... workflows.ci.skip.nonRoot: not checked" "$rc $(jq -c .nonRoot <<<"$out")" '^0 \[\]$'
+git rm -rq --cached Dockerfile .dockerignore services; rm -rf Dockerfile .dockerignore services
 # Renovate's Flutter: renovate.json constraints.flutter equals the .fvmrc pin.
 F=$T/f; mkdir -p "$F"; git -C "$F" init -q; cd "$F" || exit 1
 printf 'name: x\nenvironment:\n  sdk: ^3.0.0\n' > pubspec.yaml; echo '{"flutter":"3.47.9"}' > .fvmrc

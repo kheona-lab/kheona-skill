@@ -151,6 +151,10 @@ grep -rnE "logger\.(info|debug)|print\(" --include="*.py" . | grep -iE "token|pa
 pipenv check          # or: pip-audit
 ```
 
+**The image runs as a non-root user** (K5.10): the runtime stage creates one (`useradd -u 10001 -r -M app`, alpine
+`adduser -D -u 10001 app`), copies the service with `COPY --chown=10001:10001`, ends with `USER 10001` and listens above
+port 1023. The repository check fails a final stage without it.
+
 **Local runs read a gitignored `.env`** (as in [node-ts.md](node-ts.md) K5). `.env`
 holds **local development values only**; `.env.example` is committed with every environment variable the service
 reads (`os.environ`, `os.getenv`, its settings class), headed "Copy to .env for local runs. Development values only,

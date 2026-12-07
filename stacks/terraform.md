@@ -92,10 +92,17 @@ aws eks describe-cluster --name <cluster> --query 'cluster.[logging.clusterLoggi
 
 **Workloads**, from the repository's `eks/**/*.y*ml` (not `backup/` or `old-*`; git-crypt files skipped): every container of a
 Deployment, StatefulSet, DaemonSet or CronJob sets `resources.requests` and `resources.limits.memory`; each has a pod or
-container `securityContext`; every namespace with workloads has a `NetworkPolicy`; every Deployment or StatefulSet with more
-than one replica is selected by a `PodDisruptionBudget`; each has a liveness or readiness probe. And metrics-server runs:
+container `securityContext` with, for each container (K5.10), `runAsNonRoot: true` (plus `runAsUser` where its image
+names its user instead of a numeric UID), `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]` and seccomp
+`RuntimeDefault`; every namespace with workloads has a `NetworkPolicy` and the Pod Security Admission label
+`pod-security.kubernetes.io/enforce: restricted` (`baseline` only with its reason); every Deployment or StatefulSet with
+more than one replica is selected by a `PodDisruptionBudget`; each has a liveness or readiness probe. Raise `enforce`
+only once every pod of the namespace runs non-root: try it first with `--dry-run=server`, which lists the pods it would
+refuse. And metrics-server runs:
 ```bash
 kubectl get deployments -A | grep metrics-server; aws eks list-addons --cluster-name <cluster>
+kubectl get ns -L pod-security.kubernetes.io/enforce                                        # restricted on every workload namespace
+kubectl label --dry-run=server --overwrite ns <namespace> pod-security.kubernetes.io/enforce=restricted   # the pods it would refuse
 ```
 
 **ECR**
