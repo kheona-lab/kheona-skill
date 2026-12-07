@@ -180,7 +180,7 @@ jobs:
         with:
           token: ${{ steps.owner.outputs.token }}
           configurationFile: ${{ runner.temp }}/renovate/renovate-${{ matrix.owner }}.json
-          renovate-version: "45.17.1"
+          renovate-version: "45.18.1"
           additional-env-list: |
             GIT_CONFIG_COUNT
             GIT_CONFIG_KEY_0
