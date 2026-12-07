@@ -1,0 +1,6 @@
+# actionlint's configuration (read by test/run-all.sh's actionlint step).
+# ubuntu-26.04 is a GitHub-hosted image newer than actionlint 1.7.12's built-in list of runner labels: declared here
+# so runs-on: ubuntu-26.04 is not reported as unknown. Drop it once actionlint knows the label.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
