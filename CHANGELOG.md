@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.18.2](https://github.com/kheona-lab/kheona-skill/compare/v2.18.1...v2.18.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ci:** the gate reuses a green PR run again, and runs far less often ([#146](https://github.com/kheona-lab/kheona-skill/issues/146)) ([0793e3f](https://github.com/kheona-lab/kheona-skill/commit/0793e3fa45779fc01991e6f6c0b78521adda1fb6))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.20.1 ([#144](https://github.com/kheona-lab/kheona-skill/issues/144)) ([e258bb2](https://github.com/kheona-lab/kheona-skill/commit/e258bb2ab10bd10e71a0446b0a5e5261f072f3bf))
+
 ## [2.18.1](https://github.com/kheona-lab/kheona-skill/compare/v2.18.0...v2.18.1) (2026-12-07)
 
 
