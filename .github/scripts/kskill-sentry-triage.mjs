@@ -30,6 +30,14 @@
 // escalates; a regressed noise issue is ignored again). `reconciled` lists
 // each update; a token Sentry refuses to write with (it needs event:write) stops them: `writeStatus: token-cannot-write`.
 // `fixQueue`: open GitHub issues labelled `sentry: fix deferred`, a real issue whose fix PR a run had no room for.
+//
+// Quiet issues close themselves. An open GitHub issue with the line `Waiting on: no recurrence in <k> releases, then
+// close` (a one-off the triage could not tie to the code) is closed as completed, with the evidence, once <k> releases
+// of the project were created after its Sentry issue was last seen. Completed, not "not planned": if the error comes
+// back, Sentry reopens it as regressed and the triage reopens the GitHub issue. `quiet` lists each one.
+// Recurring UNVERIFIED issues get looked at again. An open GitHub issue whose root cause says UNVERIFIED, with no open PR
+// naming it, whose Sentry event count is above the one its first line recorded, is `recurring` (by growth, at most
+// MAX_INVESTIGATE, default 2, each with its latest event): the triage investigates it in the code this run.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,6 +47,12 @@ const opt = (name, dflt) => { const i = rest.indexOf(name); return i >= 0 ? rest
 const PAGE = 100;
 const MAX_PAGES = 20;
 const DEFERRED = 'sentry: fix deferred';
+// `Waiting on: no recurrence in 3 releases, then close` on a line of its own.
+const QUIET = /^\s*Waiting on: no recurrence in (\d+) releases?, then close\.?\s*$/im;
+// The triage's first line: "Sentry: [<shortId>](<url>) — <users> users / <events> events, ...".
+const COUNTS = /(\d+) users? \/ (\d+) events?/;
+const UNVERIFIED = /root cause[^A-Za-z0-9]{0,12}UNVERIFIED/i;
+const firstLine = (text) => (text.split('\n')[1] || '');
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
 
 class SentryError extends Error { constructor(status, path) { super(`Sentry answered HTTP ${status} for ${path}`); this.status = status; } }
@@ -111,12 +125,14 @@ async function collect() {
   const { SENTRY_ORG: org, SENTRY_PROJECT: project, SENTRY_AUTH_TOKEN: token, GITHUB_REPOSITORY: repo } = process.env;
   const region = process.env.SENTRY_URL || 'https://sentry.io';
   const out = { date: new Date().toISOString(), repo: repo || null, parent: null, org: org || null, project: project || null, region,
-    status: 'collected', issues: [], priority: [], fixQueue: [], reconciled: [] };
+    status: 'collected', issues: [], priority: [], fixQueue: [], reconciled: [], quiet: [], recurring: [] };
   const done = () => {
+    // The GitHub texts served the matching; they stay out of the file Claude reads.
+    for (const i of out.issues) for (const k of i.known || []) delete k.text;
     writeFileSync(file, JSON.stringify(out, null, 2));
     const n = out.priority.length;
     const done2 = (op) => out.reconciled.filter((r) => r.op === op).length;
-    console.log(out.status === 'collected' ? `Sentry ${org}/${project}: ${out.issues.length} unresolved issue(s), ${n} that no GitHub issue names yet, ${out.fixQueue.length} waiting for a fix PR; in Sentry ${done2('resolved')} resolved, ${done2('ignored')} ignored${out.writeStatus ? ` (${out.writeStatus}: SENTRY_AUTH_TOKEN needs event:write)` : ''}`
+    console.log(out.status === 'collected' ? `Sentry ${org}/${project}: ${out.issues.length} unresolved issue(s), ${n} that no GitHub issue names yet, ${out.fixQueue.length} waiting for a fix PR, ${out.recurring.length} recurring unverified, ${out.quiet.filter((q) => q.op === 'closed').length} closed as quiet; in Sentry ${done2('resolved')} resolved, ${done2('ignored')} ignored${out.writeStatus ? ` (${out.writeStatus}: SENTRY_AUTH_TOKEN needs event:write)` : ''}`
       : `Sentry ${org || '?'}/${project || '?'}: ${out.status}${out.error ? `: ${out.error}` : ''}${out.missing ? ` (${out.missing.join(', ')})` : ''}`);
   };
   const missing = Object.entries({ SENTRY_ORG: org, SENTRY_PROJECT: project, SENTRY_AUTH_TOKEN: token }).filter(([, v]) => !v).map(([k]) => k);
@@ -134,7 +150,7 @@ async function collect() {
   if (sources.some((g) => g.items === null)) out.warning = 'GitHub issues unreadable: every Sentry issue is listed as new';
   for (const i of list) {
     const known = sources.flatMap((g) => (g.items || []).filter((t) => t.text.includes(i.shortId) || t.text.includes(`/issues/${i.id}/`) || (i.permalink && t.text.includes(i.permalink)))
-      .map((t) => ({ repo: g.repo, n: t.n, url: t.url, state: t.state, closedAt: t.closedAt, reason: t.reason, labels: t.labels, pr: t.pr, merged: t.merged })));
+      .map((t) => ({ repo: g.repo, n: t.n, url: t.url, state: t.state, closedAt: t.closedAt, reason: t.reason, labels: t.labels, pr: t.pr, merged: t.merged, text: t.text })));
     const issue = { id: i.id, shortId: i.shortId, url: i.permalink, title: i.title, culprit: i.culprit || null, level: i.level,
       substatus: i.substatus || null, users: Number(i.userCount || 0), events: Number(i.count || 0), firstSeen: i.firstSeen,
       lastSeen: i.lastSeen, known };
@@ -167,11 +183,66 @@ async function collect() {
       out.reconciled.push({ ...rec, op: e.status === 401 || e.status === 403 ? 'skipped' : 'failed', error: e.message });
     }
   }
+  await quiet(out, region, token, org, project);
+  await recurring(out, region, token, org);
   out.fixQueue.sort((a, b) => b.users - a.users || b.events - a.events || a.shortId.localeCompare(b.shortId));
   out.priority = out.issues.filter((i) => !i.known.length || i.regressed)
     .map((i) => ({ shortId: i.shortId, users: i.users, events: i.events, url: i.url, ...(i.regressed ? { regressed: true } : {}) }))
     .sort((a, b) => b.users - a.users || b.events - a.events || a.shortId.localeCompare(b.shortId));
   return done();
+}
+
+// Close the open GitHub issues waiting for <k> quiet releases once Sentry has seen <k> releases since the last event.
+async function quiet(out, region, token, org, project) {
+  const waiting = out.issues.flatMap((i) => (i.known || []).filter((k) => !k.pr && k.state === 'open' && QUIET.test(k.text || ''))
+    .map((k) => ({ i, k, need: Number(k.text.match(QUIET)[1]) })));
+  if (!waiting.length) return;
+  let releases;
+  try {
+    releases = await sentryAll(region, token, `projects/${org}/${project}/releases/?per_page=${PAGE}`);
+  } catch (e) {
+    for (const { i, k } of waiting) out.quiet.push({ shortId: i.shortId, issue: k.url, op: 'failed', error: e.message });
+    return;
+  }
+  for (const { i, k, need } of waiting) {
+    const after = releases.filter((r) => new Date(r.dateCreated) > new Date(i.lastSeen)).map((r) => r.version);
+    const rec = { shortId: i.shortId, url: i.url, issue: k.url, lastSeen: i.lastSeen, events: i.events, need, releasesSince: after.length };
+    if (after.length < need) { out.quiet.push({ ...rec, op: 'waiting' }); continue; }
+    const newest = after.slice(0, 3).join(', ');
+    const note = `No recurrence: ${i.shortId} was last seen ${i.lastSeen} (${i.events} events in all), and ${after.length} release(s) `
+      + `came out since (newest: ${newest}), ${need} asked. Closed by the Kheona triage; it reopens if the error comes back.`;
+    try {
+      gh(['issue', 'comment', String(k.n), '-R', k.repo, '--body', note]);
+      gh(['issue', 'close', String(k.n), '-R', k.repo, '--reason', 'completed']);
+      out.quiet.push({ ...rec, op: 'closed' });
+    } catch (e) {
+      out.quiet.push({ ...rec, op: 'failed', error: String(e.stderr || e.message).trim().split('\n')[0] });
+    }
+  }
+}
+
+// Open UNVERIFIED issues that kept firing since they were filed: what the triage investigates in the code this run.
+async function recurring(out, region, token, org) {
+  const max = Number(process.env.MAX_INVESTIGATE || 2);
+  const closedNow = new Set(out.quiet.filter((q) => q.op === 'closed').map((q) => q.issue));
+  const found = [];
+  for (const i of out.issues) {
+    if ((i.known || []).some((k) => k.pr && k.state === 'open')) continue;   // a fix is under way
+    for (const k of (i.known || []).filter((x) => !x.pr && x.state === 'open' && !closedNow.has(x.url))) {
+      const labels = k.labels || [];
+      if (labels.includes('sentry-noise') || labels.includes(DEFERRED) || !UNVERIFIED.test(k.text || '')) continue;
+      const m = firstLine(k.text || '').match(COUNTS);
+      if (!m || i.events <= Number(m[2])) continue;
+      found.push({ shortId: i.shortId, url: i.url, users: i.users, events: i.events, before: Number(m[2]), issue: k.url, repo: k.repo, n: k.n, id: i.id });
+      break;
+    }
+  }
+  found.sort((a, b) => (b.events - b.before) - (a.events - a.before) || b.users - a.users || a.shortId.localeCompare(b.shortId));
+  for (const r of found.slice(0, max)) {
+    r.event = await sentry(region, token, `organizations/${org}/issues/${r.id}/events/latest/`).then(trimEvent, (e) => ({ error: e.message }));
+    delete r.id;
+    out.recurring.push(r);
+  }
 }
 
 // The run's outcome: what the doctor reports per repository and the map shows. triage.json is Claude's record
@@ -190,20 +261,23 @@ function result() {
     ...(s.error ? { error: s.error } : {}), ...(s.httpStatus ? { httpStatus: s.httpStatus } : {}), ...(s.missing ? { missing: s.missing } : {}),
     ...(s.warning ? { warning: s.warning } : {}),
     collected: (s.issues || []).length, new: (s.priority || []).length,
-    triage: s.status !== 'collected' || !((s.priority || []).length + (s.fixQueue || []).length) ? 'none' : t ? (t.error ? 'failed' : 'done') : (process.env.TRIAGE_SKIPPED || 'failed'),
+    triage: s.status !== 'collected' || !((s.priority || []).length + (s.fixQueue || []).length + (s.recurring || []).length) ? 'none' : t ? (t.error ? 'failed' : 'done') : (process.env.TRIAGE_SKIPPED || 'failed'),
     created: count((h) => h.op === 'created'), updated: count((h) => h.op === 'updated' || h.op === 'reopened'),
     noise: count((h) => h.bucket === 'noise'), prs: count((h) => !!h.pr), deferred: Array.isArray(t?.deferred) ? t.deferred.length : 0,
     fixQueue: (s.fixQueue || []).length,
+    recurring: (s.recurring || []).length, investigated: count((h) => h.op === 'investigated'),
+    quietClosed: (s.quiet || []).filter((q) => q.op === 'closed').length, quiet: s.quiet || [],
     resolved: (s.reconciled || []).filter((x) => x.op === 'resolved').length, ignored: (s.reconciled || []).filter((x) => x.op === 'ignored').length,
     ...(s.writeStatus ? { writeStatus: s.writeStatus } : {}), reconciled: s.reconciled || [],
     handled: handled.map((h) => ({ ...h, ...(() => { const i = (s.issues || []).find((x) => x.shortId === h.shortId); return i ? { url: i.url, users: i.users, events: i.events } : {}; })() })) };
   writeFileSync(join(dir, 'result.json'), JSON.stringify(r, null, 2));
   const head = r.status === 'collected'
-    ? `${r.repo}: collected ${r.collected} (${r.new} new): ${r.created} issue(s) created, ${r.updated} updated, ${r.noise} noise, ${r.prs} fix PR(s), ${r.deferred} deferred, ${r.fixQueue} waiting for a fix PR (triage ${r.triage}); Sentry: ${r.resolved} resolved, ${r.ignored} ignored${r.writeStatus ? ' (token cannot write: SENTRY_AUTH_TOKEN needs event:write)' : ''}`
+    ? `${r.repo}: collected ${r.collected} (${r.new} new): ${r.created} issue(s) created, ${r.updated} updated, ${r.noise} noise, ${r.prs} fix PR(s), ${r.deferred} deferred, ${r.fixQueue} waiting for a fix PR, ${r.investigated}/${r.recurring} recurring investigated, ${r.quietClosed} closed as quiet (triage ${r.triage}); Sentry: ${r.resolved} resolved, ${r.ignored} ignored${r.writeStatus ? ' (token cannot write: SENTRY_AUTH_TOKEN needs event:write)' : ''}`
     : r.status === 'token-error' ? `${r.repo}: token cannot read issues (HTTP ${r.httpStatus}): SENTRY_AUTH_TOKEN needs event:read, event:write, project:read, org:read`
       : `${r.repo}: ${r.status}${r.error ? `: ${r.error}` : ''}${r.missing ? `: ${r.missing.join(', ')} not set` : ''}`;
   console.log(head);
   for (const h of r.handled) console.log(`- ${h.shortId} ${h.bucket} ${h.op || ''} ${h.issue || ''} ${h.pr || ''}${h.why ? ` (${h.why})` : ''}`.replace(/\s+/g, ' ').trim());
+  for (const q of r.quiet.filter((x) => x.op !== 'waiting')) console.log(`- ${q.shortId} quiet ${q.op} ${q.issue || ''} (${q.releasesSince ?? '?'}/${q.need ?? '?'} releases since ${q.lastSeen || '?'})${q.error ? ` ${q.error}` : ''}`);
   for (const x of r.reconciled) console.log(`- ${x.shortId} Sentry ${x.op} ${x.issue || ''} ${x.pr || ''}${x.error ? ` (${x.error})` : ''}`.replace(/\s+/g, ' ').trim());
 }
 

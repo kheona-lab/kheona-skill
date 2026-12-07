@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
+# not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# kskill-sentry-triage.mjs collect and result against a fake Sentry (a local HTTP server) and a fake gh: quiet issues
+# closed once enough releases passed, recurring UNVERIFIED issues listed for the triage (capped, by growth).
+set -uo pipefail
+unset GITHUB_ACTIONS
+HERE=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d)
+pass=0 failed=0
+check() { if [[ $2 =~ $3 ]]; then pass=$((pass+1)); echo "ok   $1"; else failed=$((failed+1)); echo "FAIL $1 (got: $2)"; fi; }
+
+cat > "$T/server.mjs" <<'JS'
+import { createServer } from 'node:http';
+const issue = (id, shortId, count, lastSeen) => ({ id, shortId, permalink: `https://sentry.example/issues/${id}/`, title: `E${id}`,
+  level: 'error', userCount: 1, count: String(count), firstSeen: '2026-10-01T00:00:00Z', lastSeen });
+const issues = [
+  issue('1', 'APP-1', 1, '2026-11-10T00:00:00Z'),    // quiet, 3 releases since: closed
+  issue('2', 'APP-2', 1, '2026-12-01T00:00:00Z'),    // quiet, 1 release since: waiting
+  issue('3', 'APP-3', 45, '2026-12-05T00:00:00Z'),   // unverified, 10 -> 45: recurring
+  issue('4', 'APP-4', 10, '2026-12-05T00:00:00Z'),   // unverified, unchanged
+  issue('5', 'APP-5', 99, '2026-12-05T00:00:00Z'),   // unverified, grown, an open PR names it
+  issue('6', 'APP-6', 12, '2026-12-05T00:00:00Z'),   // unverified, 10 -> 12: past the cap of 1
+];
+const releases = ['1.4.0', '1.3.0', '1.2.0', '1.1.0'].map((v, i) => ({ version: v, dateCreated: new Date(Date.UTC(2026, 11, 4 - i * 10)).toISOString() }));
+const server = createServer((req, res) => {
+  const send = (o) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const u = req.url;
+  if (u.includes('/issues/?query=')) return send(issues);
+  if (u.includes('/releases/')) return send(releases);
+  const m = u.match(/issues\/(\d+)\/events\/latest/);
+  if (m) return send({ dateCreated: '2026-12-05T00:00:00Z', tags: [{ key: 'release', value: 'app@1.4.0' }], entries: [] });
+  res.writeHead(404); res.end('{}');
+});
+server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+JS
+node "$T/server.mjs" > "$T/port" & SERVER=$!; disown
+trap 'kill $SERVER 2>/dev/null; rm -rf "$T"' EXIT
+for _ in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
+P=$(cat "$T/port")
+
+# The repository's issues and PRs, as gh api --paginate --slurp answers them.
+first() { printf 'Sentry: [%s](https://sentry.example/issues/%s/) — 1 users / %s events, last seen 2026-11-30, app@1.3.0.' "$1" "$2" "$3"; }
+UNV=$'\n\n## Root cause\nUNVERIFIED. Framework frames only.'
+QUIET3=$'\n\nWaiting on: no recurrence in 3 releases, then close'
+node -e '
+const [a1, a2, a3, a4, a5, a6, unv, q3] = process.argv.slice(1);
+const i = (n, body, extra = {}) => ({ number: n, html_url: `https://github.example/o/app/issues/${n}`, state: "open", title: `t${n}`, body, labels: [], ...extra });
+console.log(JSON.stringify([[
+  i(10, a1 + q3), i(11, a2 + q3), i(12, a3 + unv), i(13, a4 + unv), i(14, a5 + unv), i(16, a6 + unv),
+  i(15, "Fixes #14. APP-5", { pull_request: { merged_at: null } }),
+]]));' "$(first APP-1 1 1)" "$(first APP-2 2 1)" "$(first APP-3 3 10)" "$(first APP-4 4 10)" "$(first APP-5 5 10)" "$(first APP-6 6 10)" "$UNV" "$QUIET3" > "$T/issues.json"
+mkdir -p "$T/bin"
+cat > "$T/bin/gh" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$T/gh.log"
+case "\$1 \$2" in
+  "api --paginate") cat "$T/issues.json" ;;
+  "api repos/o/app") echo '{}' ;;
+  "issue comment"|"issue close") : ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$T/bin/gh"
+
+cd "$T" || exit 1
+PATH="$T/bin:$PATH" SENTRY_ORG=o SENTRY_PROJECT=p SENTRY_URL="http://127.0.0.1:$P" SENTRY_AUTH_TOKEN=t GITHUB_REPOSITORY=o/app MAX_INVESTIGATE=1 \
+  node "$HERE/.github/scripts/kskill-sentry-triage.mjs" collect --out "$T/sentry.json" > "$T/collect.out" 2>&1
+check "collect: status collected" "$(jq -r .status sentry.json)" '^collected$'
+check "quiet: APP-1 closed (3 of 3 releases)" "$(jq -c '[.quiet[] | select(.shortId=="APP-1") | .op, .releasesSince]' sentry.json)" '^\["closed",3\]$'
+check "... commented, then closed as completed" "$(grep -c '^issue comment 10 -R o/app' gh.log) $(grep -c '^issue close 10 -R o/app --reason completed' gh.log)" '^1 1$'
+check "... the comment gives the evidence" "$(grep '^issue comment 10' gh.log)" 'last seen 2026-11-10.*3 release\(s\).*newest: 1.4.0, 1.3.0, 1.2.0'
+check "quiet: APP-2 waiting (1 of 3)" "$(jq -c '[.quiet[] | select(.shortId=="APP-2") | .op, .releasesSince]' sentry.json)" '^\["waiting",1\]$'
+check "... and not closed" "$(grep -c 'issue close 11' gh.log)" '^0$'
+check "recurring: APP-3 alone (cap 1, largest growth)" "$(jq -c '[.recurring[] | .shortId, .before, .events]' sentry.json)" '^\["APP-3",10,45\]$'
+check "... with its latest event" "$(jq -r '.recurring[0].event.release' sentry.json)" '^app@1.4.0$'
+check "... no id or GitHub text left in the file" "$(jq -r '[.recurring[0].id, .issues[0].known[0].text] | map(. == null) | all' sentry.json)" '^true$'
+check "summary names both" "$(cat collect.out)" '1 recurring unverified, 1 closed as quiet'
+
+# Without a cap the unchanged one and the one with an open PR still stay out.
+: > gh.log
+PATH="$T/bin:$PATH" SENTRY_ORG=o SENTRY_PROJECT=p SENTRY_URL="http://127.0.0.1:$P" SENTRY_AUTH_TOKEN=t GITHUB_REPOSITORY=o/app MAX_INVESTIGATE=9 \
+  node "$HERE/.github/scripts/kskill-sentry-triage.mjs" collect --out "$T/sentry.json" > /dev/null 2>&1
+check "recurring, no cap: APP-3 then APP-6 (unchanged and open-PR ones out)" "$(jq -c '[.recurring[].shortId]' sentry.json)" '^\["APP-3","APP-6"\]$'
+
+echo '{"handled": [{"shortId": "APP-3", "bucket": "real", "op": "investigated", "issue": "https://github.example/o/app/issues/12", "pr": null}], "deferred": []}' > triage.json
+node "$HERE/.github/scripts/kskill-sentry-triage.mjs" result --dir "$T" > result.out 2>&1
+check "result: triage done (recurring counts as work)" "$(jq -r .triage result.json)" '^done$'
+check "result: investigated and quiet counted" "$(jq -c '[.recurring, .investigated, .quietClosed]' result.json)" '^\[2,1,1\]$'
+check "result summary" "$(head -1 result.out)" '1/2 recurring investigated, 1 closed as quiet'
+
+echo "sentry-triage: $pass passed, $failed failed"
+[ "$failed" = 0 ]
