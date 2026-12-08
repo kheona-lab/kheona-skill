@@ -82,7 +82,7 @@ R=$T/tpl; mkdir -p "$R"; : > "$R/Pipfile"; echo '{"role":"template","workflows":
 check "a template ships the deploy caller its forks use, its own deploys off" "$(ls "$R/.github/workflows" | tr '\n' ' ')" '^kskill-claude.yml kskill-deploy.yml kskill-inbox.yml kskill-main.yml kskill-pr.yml kskill-release-please.yml kskill-sync-upstream.yml $'
 check "Python: a service" "$(node "$C" stack --repo "$R" | tr '\n' ' ')" '^stack=python deploys=true $'
 R=$T/nostack; mkdir -p "$R"; echo '{"role":"project"}' > "$R/.kheona.json"; w "$R"
-check "no stack: @claude, the inbox and release-please, no CI" "$(ls "$R/.github/workflows" | tr '\n' ' ')" '^kskill-claude.yml kskill-inbox.yml kskill-release-please.yml $'
+check "no stack: @claude, the inbox, release-please and the PR workflow, no CI or main" "$(ls "$R/.github/workflows" | tr '\n' ' ')" '^kskill-claude.yml kskill-inbox.yml kskill-pr.yml kskill-release-please.yml $'
 out=$(node "$C" stack --repo "$R" 2>&1); check "... and the gate's stack read fails, never passes silently" "$?:$out" '^1:::error::No stack'
 R=$T/inf; mkdir -p "$R"; echo '{"role":"infra"}' > "$R/.kheona.json"; w "$R"
 check "infra: the PR alone" "$(ls "$R/.github/workflows" | tr '\n' ' ')" '^kskill-pr.yml $'

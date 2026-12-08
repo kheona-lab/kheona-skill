@@ -29,7 +29,9 @@ preview or staging. The cost and version-number halves of K2.8's rationale are w
 cheap and idempotent, and nothing finite is consumed), but the third half is not: without a release step, merged
 means live, and the site has no staging step at all. A site deployed by the edge's own Git integration is configured
 there to build production from tags, or deployed by the repository's own workflow (`workflows.cd.target: "custom"`)
-after the shared release check. K2.3: the Cloudflare API token's scope and its owning
+after the shared release check. A site has no stack, so no gate of kheona-skill's own: its `Kheona Skill · PR` waits
+for the other apps' checks on the head commit (the edge's preview build: `kskill-other-checks.sh`) and merges what
+automation may merge on them, its `renovate/kheona-skill` update included (the `automerge` label). K2.3: the Cloudflare API token's scope and its owning
 account are the inventory item — a global-key token in CI is a finding.
 
 **K2.7 — published to the edge that serves it.**
