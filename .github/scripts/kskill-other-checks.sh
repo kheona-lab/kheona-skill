@@ -13,7 +13,7 @@ set -euo pipefail
 appear=${WAIT_APPEAR:-180}; timeout=${TIMEOUT:-1200}; interval=${INTERVAL:-20}
 start=$SECONDS
 # read_all runs in a subshell: a file remembers the statuses notice was given.
-flag=$(mktemp); trap 'rm -f "$flag"' EXIT
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; flag=$tmp/statuses-noted
 read_all() {
   local runs statuses
   runs=$(gh api --paginate "repos/$GH_REPO/commits/$SHA/check-runs?per_page=100" \
