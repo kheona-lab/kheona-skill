@@ -9,7 +9,7 @@
 #   code     anything else, a file GitHub shows no patch for included (binary, too large): never "unsure → version"
 # A compare listing 300 files or more (GitHub's cap) prints the single line `MANY`: the list is incomplete.
 # Used by kskill-tested-tree.sh (a release PR reuses its base's green run) and kskill-ci-flutter.yml's iOS plan (a
-# version bump in pubspec.yaml resolves no Swift package). Reads stdin only; never calls GitHub.
+# version bump in pubspec.yaml resolves no Swift package, kskill-ios-plan.sh). Reads stdin only; never calls GitHub.
 set -euo pipefail
 jq -r '
   def version_only:

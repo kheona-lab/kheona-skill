@@ -22,12 +22,23 @@ on:
       image:
         type: boolean
         default: true
+      ios:
+        description: Flutter only. Empty (the default) lets the gate decide whether the macOS iOS-packages job runs; "true" or "false" is a caller's decision (kskill-pr.yml decides it in its first job, kskill-ios-plan.sh).
+        type: string
+        default: ''
+      xcode:
+        description: Flutter only, with `ios`. The Xcode version the iOS-packages job selects (.kheona.json workflows.cd.ios.xcode).
+        type: string
+        default: ''
 
 permissions: {}
 
 jobs:
+  # Skipped when the caller already read a known stack (kskill-main.yml, kskill-pr.yml): every job bills a minute.
+  # An unknown one still runs it, which fails the gate.
   stack:
     name: Read the stack
+    if: inputs.stack == '' || !contains(fromJSON('["node","python","flutter","infra","packages"]'), inputs.stack)
     permissions:
       contents: read
     runs-on: ubuntu-26.04
@@ -66,7 +77,7 @@ jobs:
 
   node:
     needs: stack
-    if: needs.stack.outputs.stack == 'node'
+    if: "!cancelled() && needs.stack.result != 'failure' && (needs.stack.outputs.stack || inputs.stack) == 'node'"
     permissions:
       actions: read
       contents: read
@@ -78,7 +89,7 @@ jobs:
 
   python:
     needs: stack
-    if: needs.stack.outputs.stack == 'python'
+    if: "!cancelled() && needs.stack.result != 'failure' && (needs.stack.outputs.stack || inputs.stack) == 'python'"
     permissions:
       actions: read
       contents: read
@@ -89,7 +100,7 @@ jobs:
 
   flutter:
     needs: stack
-    if: needs.stack.outputs.stack == 'flutter'
+    if: "!cancelled() && needs.stack.result != 'failure' && (needs.stack.outputs.stack || inputs.stack) == 'flutter'"
     permissions:
       actions: read
       contents: read
@@ -97,10 +108,12 @@ jobs:
     uses: ./.github/workflows/kskill-ci-flutter.yml
     with:
       image: ${{ inputs.image }}
+      ios: ${{ inputs.ios }}
+      xcode: ${{ inputs.xcode }}
 
   infra:
     needs: stack
-    if: needs.stack.outputs.stack == 'infra'
+    if: "!cancelled() && needs.stack.result != 'failure' && (needs.stack.outputs.stack || inputs.stack) == 'infra'"
     permissions:
       contents: read
       id-token: write
@@ -110,7 +123,7 @@ jobs:
 
   packages:
     needs: stack
-    if: needs.stack.outputs.stack == 'packages'
+    if: "!cancelled() && needs.stack.result != 'failure' && (needs.stack.outputs.stack || inputs.stack) == 'packages'"
     permissions:
       actions: read
       contents: read

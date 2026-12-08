@@ -310,7 +310,7 @@ jobs:
             coverage.xml
             htmlcov/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
       - name: Audit the dependencies
         if: ${{ !cancelled() && steps.tools.outcome == 'success' && env.AUDIT == 'true' }}

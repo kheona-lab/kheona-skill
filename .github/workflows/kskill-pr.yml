@@ -78,14 +78,63 @@ env:
   KSKILL_LIB_REPO: ${{ vars.KSKILL_LIB_REPO }}
 
 jobs:
+  # One job, not three (every job bills a minute): the title, the stack, and for a Flutter app whether the macOS
+  # iOS-packages job runs (kskill-ios-plan.sh). The gate takes the last two and skips its own jobs that read them.
   # The squash merge's subject is the PR title, and release-please reads it: fix → patch, feat → minor, `!` → major,
-  # the other types release nothing. A title of no known type would release nothing, silently.
+  # the other types release nothing. A title of no known type would release nothing, silently. The title is checked
+  # last, so a bad one still lets the gate run with the stack read here.
   title:
     name: Conventional title
     if: github.event.action != 'ready_for_review'
     runs-on: ubuntu-26.04
-    timeout-minutes: 2
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      stack: ${{ steps.stack.outputs.stack }}
+      ios: ${{ steps.ios.outputs.run }}
+      xcode: ${{ steps.ios.outputs.xcode }}
     steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Check out the manifests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.kheona.json
+            /package.json
+            /pubspec.yaml
+            /Pipfile
+            /pyproject.toml
+
+      # continue-on-error: an empty output makes the gate read or decide it itself, and report its own error.
+      - name: Read the stack
+        id: stack
+        continue-on-error: true
+        env:
+          GIVEN: ${{ inputs.stack }}
+        run: |
+          if [ -n "$GIVEN" ]; then
+            echo "stack=$GIVEN" | tee -a "$GITHUB_OUTPUT"
+          else
+            node "$KSKILL_HOME/scripts/kskill-callers.mjs" stack | grep '^stack=' | tee -a "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decide the iOS packages job
+        id: ios
+        if: steps.stack.outputs.stack == 'flutter'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-ios-plan.sh" >> "$GITHUB_OUTPUT"
+
       - name: Check the title
         env:
           TITLE: ${{ github.event.pull_request.title }}
@@ -95,16 +144,21 @@ jobs:
           echo "::error::The PR title is the squash commit's subject, which release-please reads: write it as <type>(<scope>)?(!)?: <what>, type one of feat (minor), fix or perf (patch), refactor, revert, docs, chore, ci, build, test, style (no release). Got: $TITLE"
           exit 1
 
+  # A failed first job (a bad title, a stack it could not read) still runs the gate: an empty stack makes the gate
+  # read it itself, an empty `ios` makes it decide.
   ci:
     name: CI
-    if: github.event.action != 'ready_for_review'
+    needs: title
+    if: "!cancelled() && github.event.action != 'ready_for_review'"
     uses: ./.github/workflows/kskill-ci.yml
     permissions:
       contents: read
       actions: read            # the gate's tested-tree lookup (kskill-tested-tree.sh)
       id-token: write
     with:
-      stack: ${{ inputs.stack }}
+      stack: ${{ needs.title.outputs.stack }}
+      ios: ${{ needs.title.outputs.ios }}
+      xcode: ${{ needs.title.outputs.xcode }}
 
   review:
     name: Claude review
