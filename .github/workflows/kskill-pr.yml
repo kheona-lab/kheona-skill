@@ -122,8 +122,8 @@ jobs:
           if [ -n "$GIVEN" ]; then
             echo "stack=$GIVEN" | tee -a "$GITHUB_OUTPUT"
           else
-            read_stack=$(node "$KSKILL_HOME/scripts/kskill-callers.mjs" stack)
-            stack=$(sed -n 's/^stack=//p' <<<"$read_stack")
+            # `list`, not `stack`, which fails where there is none.
+            stack=$(node "$KSKILL_HOME/scripts/kskill-callers.mjs" list | jq -r '.stack // ""')
             # none: a repository with nothing to build or test (a static site); the `checks` job is its gate.
             echo "stack=${stack:-none}" | tee -a "$GITHUB_OUTPUT"
           fi
