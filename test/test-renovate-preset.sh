@@ -140,7 +140,7 @@ check "... matches the actions, the preset, the header and the npm dependency" \
 check "... a major stays in it (no renovate/major-kheona-skill)"  "$(jq -r '.[0].separateMajorMinor' <<<"$K")" false
 check "... and is not a draft"                                     "$(jq -r '.[0].draftPR' <<<"$K")" false
 check "... labelled automerge (the merge job leaves a major for a person)" "$(jq -c '[.[0].automerge, (.[0].labels | index("automerge") != null)]' <<<"$K")" '[true,true]'
-check "... opened or moved once a night, not per release"          "$(jq -c '.[0].schedule' <<<"$K")" '["* 0-5 * * *"]'
+check "... at every Renovate run (the doctor's slots), not on Mondays only" "$(jq -c '.[0].schedule' <<<"$K")" '["at any time"]'
 check "... after the majors' rule, so it wins"                     "$(jq -r '[.packageRules[] | .groupSlug] | (index("kheona-skill") > index("all"))' "$P")" true
 echo "$pass passed, $failn failed"
 [ "$failn" -eq 0 ]
