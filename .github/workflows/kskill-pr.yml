@@ -8,7 +8,8 @@
 #   1. CI: the stack's gate, `.github/workflows/kskill-ci.yml` (called; its first job also runs the repository check,
 #      ), release-please's PR included: its tree is what the version tag ships, so a person merges it after a green gate.
 #      A repository with no stack (a static site) has no gate of its own: the `checks` job waits for the other apps'
-#      checks on the head commit instead (kskill-other-checks.sh), and review and merge read it where they read CI.
+#      checks on the head commit instead (kskill-other-checks.sh; none on the base commit either: it passes at once),
+#      and review and merge read it where they read CI.
 #   2. Claude review, once CI passed, on a PR an automation opened (branches renovate/, doctor/, fix/sentry-, claude/,
 #      chore/bump-lib, chore/refresh-, chore/sync-upstream; never release-please's or the release PR, which
 #      carry only reviewed work), not a draft: one comment updated in place, a verdict (OK to merge / needs a person /
@@ -195,6 +196,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-other-checks.sh"
 
   review:
