@@ -12,6 +12,8 @@ set -euo pipefail
 : "${GH_REPO:?}" "${SHA:?}"
 appear=${WAIT_APPEAR:-180}; timeout=${TIMEOUT:-1200}; interval=${INTERVAL:-20}
 start=$SECONDS
+# read_all runs in a subshell: a file remembers the statuses notice was given.
+flag=$(mktemp); trap 'rm -f "$flag"' EXIT
 read_all() {
   local runs statuses
   runs=$(gh api --paginate "repos/$GH_REPO/commits/$SHA/check-runs?per_page=100" \
@@ -19,7 +21,7 @@ read_all() {
   # Statuses are best effort: the token may not read them (the broker grants `checks` only).
   statuses=$(gh api "repos/$GH_REPO/commits/$SHA/status" \
     --jq '.statuses[] | [.context, (if .state == "pending" then "in_progress" else "completed" end), .state] | @tsv' 2>/dev/null) || {
-    [ -n "${warned:-}" ] || echo "::notice::Could not read the commit's statuses: check runs only." >&2; warned=1; statuses=""; }
+    [ -f "$flag" ] || { echo "::notice::Could not read the commit's statuses: check runs only." >&2; : > "$flag"; }; statuses=""; }
   printf '%s\n%s\n' "$runs" "$statuses" | sed '/^$/d'
 }
 while :; do
