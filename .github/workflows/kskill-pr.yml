@@ -173,7 +173,7 @@ jobs:
     if: "!cancelled() && github.event.action != 'ready_for_review' && needs.title.outputs.stack == 'none'"
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    # Read with the App's token: asking `checks: read` and `statuses: read` here would change every repository's
+    # Read with the App's token: asking `checks: read` here would change every repository's
     # caller (its permissions are the union of this workflow's), which stops their automatic kheona-skill updates.
     permissions:
       contents: read
@@ -182,17 +182,17 @@ jobs:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
 
+      # The broker grants `checks: read` (it refuses `statuses`); the workflow's own token cannot read check runs.
       - name: Mint a read-only App token
         id: app
-        continue-on-error: true
         uses: $/.github/actions/kskill-token
         with:
           broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
-          permissions: '{"checks":"read","statuses":"read"}'
+          permissions: '{"checks":"read"}'
 
       - name: Wait for them
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-other-checks.sh"

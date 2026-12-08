@@ -3,7 +3,7 @@
 # shellcheck shell=bash
 # The gate of a repository with no stack (a static site: nothing for kskill-ci.yml to build or test): the checks
 # other apps run on the PR's head commit, a hosting provider's preview build for one. Check runs of GitHub Actions are
-# left out (this workflow's own jobs among them) and commit statuses are counted. Waits up to WAIT_APPEAR seconds for
+# left out (this workflow's own jobs among them); commit statuses count where the token reads them. Waits up to WAIT_APPEAR seconds for
 # a first one (none at all: passes, saying so: nothing else checks this repository), then until every one completed,
 # up to TIMEOUT seconds. Fails on any conclusion but success, neutral or skipped, and on a failed or errored status.
 # Env: GH_REPO, SHA; WAIT_APPEAR (default 180), TIMEOUT (default 1200), INTERVAL (default 20).
@@ -16,8 +16,10 @@ read_all() {
   local runs statuses
   runs=$(gh api --paginate "repos/$GH_REPO/commits/$SHA/check-runs?per_page=100" \
     --jq '.check_runs[] | select(.app.slug != "github-actions") | [.name, .status, (.conclusion // "")] | @tsv') || return 1
+  # Statuses are best effort: the token may not read them (the broker grants `checks` only).
   statuses=$(gh api "repos/$GH_REPO/commits/$SHA/status" \
-    --jq '.statuses[] | [.context, (if .state == "pending" then "in_progress" else "completed" end), .state] | @tsv') || return 1
+    --jq '.statuses[] | [.context, (if .state == "pending" then "in_progress" else "completed" end), .state] | @tsv' 2>/dev/null) || {
+    [ -n "${warned:-}" ] || echo "::notice::Could not read the commit's statuses: check runs only." >&2; warned=1; statuses=""; }
   printf '%s\n%s\n' "$runs" "$statuses" | sed '/^$/d'
 }
 while :; do

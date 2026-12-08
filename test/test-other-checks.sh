@@ -56,6 +56,9 @@ reset; runs 1 "$OWN"; status 1 "$(st ci/legacy pending)"; status 3 "$(st ci/lega
 out=$(go);  check "a pending status that fails: fails"              "$out" 'ci/legacy \(failure\)'
 reset; runs 1 "$OWN,$(cr 'Workers Builds: web' completed '"skipped"'),$(cr lint completed '"neutral"' other)"; status 1 ''
 out=$(go);  check "skipped and neutral: pass"                       "$out" '^rc=0$'
+reset; runs 1 "$OWN,$(cr 'Workers Builds: web' completed '"success"')"
+out=$(go);  check "statuses unreadable: check runs alone decide"   "$out" 'Every other check passed'
+check "... saying so"                                               "$out" "Could not read the commit's statuses"
 reset; touch "$FAKE/down"
 out=$(go);  check "GitHub unreadable throughout: fails at the timeout" "$out" 'did not finish'
 check "... warning each time"                                       "$out" 'Could not read'
