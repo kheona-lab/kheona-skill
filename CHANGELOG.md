@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.19.0](https://github.com/kheona-lab/kheona-skill/compare/v2.18.4...v2.19.0) (2026-12-08)
+
+
+### Features
+
+* **ci:** a repository with no stack gets the PR workflow, gated on the other apps' checks ([#151](https://github.com/kheona-lab/kheona-skill/issues/151)) ([d417f0c](https://github.com/kheona-lab/kheona-skill/commit/d417f0cb00c1d280b0db314a4ae6a72c9d9d647a))
+
 ## [2.18.4](https://github.com/kheona-lab/kheona-skill/compare/v2.18.3...v2.18.4) (2026-12-08)
 
 
