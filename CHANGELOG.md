@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.18.3](https://github.com/kheona-lab/kheona-skill/compare/v2.18.2...v2.18.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ci:** fewer one-minute jobs per run, and coverage reports kept 7 days ([#147](https://github.com/kheona-lab/kheona-skill/issues/147)) ([4f0e56e](https://github.com/kheona-lab/kheona-skill/commit/4f0e56e5ff550c33f589d2fbc770cb0b4f891ea6))
+
 ## [2.18.2](https://github.com/kheona-lab/kheona-skill/compare/v2.18.1...v2.18.2) (2026-12-07)
 
 
