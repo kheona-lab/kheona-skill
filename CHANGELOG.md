@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.20.0](https://github.com/kheona-lab/kheona-skill/compare/v2.19.0...v2.20.0) (2026-12-08)
+
+
+### Features
+
+* **pr:** a repository with no other checks passes at once ([#153](https://github.com/kheona-lab/kheona-skill/issues/153)) ([24b86d9](https://github.com/kheona-lab/kheona-skill/commit/24b86d97ff91b5ce1a4000f552e3349763d9729b))
+
 ## [2.19.0](https://github.com/kheona-lab/kheona-skill/compare/v2.18.4...v2.19.0) (2026-12-08)
 
 
