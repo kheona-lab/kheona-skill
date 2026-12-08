@@ -374,6 +374,8 @@ jobs:
           name: coverage
           path: ${{ needs.setup.outputs.coverage_path }}
           if-no-files-found: warn
+          # 7 days, not the 90-day default: one report per run is storage billed for as long as it is kept.
+          retention-days: 7
 
   docker:
     name: Build the Docker image

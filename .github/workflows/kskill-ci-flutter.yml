@@ -59,6 +59,14 @@ on:
         description: The stack, for the job names.
         type: string
         default: ''
+      ios:
+        description: Empty (the default) lets the iOS plan job decide whether the macOS job runs; "true" or "false" is the caller's decision (kskill-pr.yml's first job), which saves that job.
+        type: string
+        default: ''
+      xcode:
+        description: With `ios`, the Xcode version the macOS job selects.
+        type: string
+        default: ''
 
 concurrency:
   group: kskill-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -365,12 +373,14 @@ jobs:
             !**/build/**
           # warn: a suite that fails to compile writes no lcov.info; a second red step would hide the cause.
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7
 
-  # Decides, on Linux, whether the macOS job below runs: only on a pull request that changes pubspec.yaml,
-  # pubspec.lock or ios/ (macOS bills at 10x; a tag is covered by the delivery's own iOS lane).
+  # Decides, on Linux, whether the macOS job below runs (kskill-ios-plan.sh): only on a pull request that changes
+  # pubspec.yaml, pubspec.lock or ios/ (macOS bills at 10x; a tag is covered by the delivery's own iOS lane). Skipped
+  # off a pull request (it would decide false) and where the caller decided (`ios`): every job bills a minute.
   ios-plan:
     name: iOS packages · plan
+    if: github.event_name == 'pull_request' && inputs.ios == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -395,33 +405,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          cfg='{}'
-          if [ -f .kheona.json ]; then
-            cfg=$(jq -c . .kheona.json) || { echo "::error file=.kheona.json::not valid JSON"; exit 1; }
-          fi
-          enabled=$(jq -r '.workflows.ci.iosPackages // null' <<<"$cfg")
-          if [ "$enabled" = null ]; then
-            if [ -d ios ]; then enabled=true; else enabled=false; fi
-          fi
-          xcode=$(jq -r '.workflows.cd.ios.xcode // ""' <<<"$cfg")
-          [[ -z "$xcode" || "$xcode" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "::error file=.kheona.json::workflows.cd.ios.xcode must be a version, got '$xcode'."; exit 1; }
-          run=false
-          if [ "$enabled" != true ]; then
-            echo "iOS packages: off (no ios/ or workflows.ci.iosPackages is false)."
-          elif [ "$EVENT_NAME" != pull_request ]; then
-            echo "iOS packages: pull requests only (the delivery resolves on a tag)."
-          else
-            # A pubspec.yaml whose only change is its `version:` line (release-please's release PR, updated after
-            # every merge) resolves no package: kskill-pr-files.sh classifies it `version`.
-            if files=$(gh api "repos/$GH_REPO/compare/$BASE...$HEAD" | bash "$KSKILL_HOME/.github/scripts/kskill-pr-files.sh"); then
-              if grep -qx MANY <<<"$files" || grep -qE $'^(code\tpubspec\\.yaml|[a-z]+\t(pubspec\\.lock|ios/.*))$' <<<"$files"; then run=true; fi
-            else
-              echo "::warning::Could not list the PR's files: resolving anyway."; run=true
-            fi
-            [ "$run" = true ] || echo "iOS packages: this PR changes no pubspec.lock or ios/ file, nor pubspec.yaml beyond its version."
-          fi
-          { echo "run=$run"; echo "xcode=$xcode"; } >> "$GITHUB_OUTPUT"
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-ios-plan.sh" >> "$GITHUB_OUTPUT"
 
   # The resolution the iOS delivery's fastlane runs first (`xcodebuild -resolvePackageDependencies` on the
   # workspace), with the same Xcode. Fails if Xcode fails, or if it has to rewrite a committed Package.resolved
@@ -429,7 +413,7 @@ jobs:
   ios-packages:
     name: iOS packages
     needs: ios-plan
-    if: needs.ios-plan.outputs.run == 'true'
+    if: "!cancelled() && needs.ios-plan.result != 'failure' && (inputs.ios || needs.ios-plan.outputs.run) == 'true'"
     runs-on: macos-26
     # macOS bills at 10x; a cold resolution takes a few minutes.
     timeout-minutes: 20
@@ -447,7 +431,7 @@ jobs:
 
       - name: Select Xcode
         env:
-          XCODE_VERSION: ${{ needs.ios-plan.outputs.xcode }}
+          XCODE_VERSION: ${{ inputs.xcode || needs.ios-plan.outputs.xcode }}
         run: |
           if [ -n "$XCODE_VERSION" ]; then
             XCODE_APP="/Applications/Xcode_${XCODE_VERSION}.app"

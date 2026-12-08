@@ -109,7 +109,7 @@ check "an app at the root with packages: still flutter (unchanged)" "$(node "$C"
 # The gate routes the stack to the packages workflow: one matrix job per Flutter package, Node refused clearly.
 CI=$HERE/.github/workflows
 check "kskill-ci.yml accepts the stack" "$(grep -c 'node | python | flutter | infra | packages' "$CI/kskill-ci.yml")" '^1$'
-check "... and calls kskill-ci-packages.yml for it" "$(grep -A8 '^  packages:' "$CI/kskill-ci.yml" | tr '\n' ' ')" "stack == 'packages'.*uses: ./.github/workflows/kskill-ci-packages.yml"
+check "... and calls kskill-ci-packages.yml for it" "$(grep -A8 '^  packages:' "$CI/kskill-ci.yml" | tr '\n' ' ')" "stack) == 'packages'.*uses: ./.github/workflows/kskill-ci-packages.yml"
 check "the packages CI: a matrix over the plan's Flutter packages" "$(grep -c 'package: \${{ fromJSON(needs.plan.outputs.flutter) }}' "$CI/kskill-ci-packages.yml")" '^1$'
 check "... from each package's own lockfile" "$(grep -c 'kskill-flutter-package.sh" "\$PKG"' "$CI/kskill-ci-packages.yml")" '^1$'
 check "... node packages: not supported yet" "$(grep -c 'node packages: not supported yet' "$CI/kskill-ci-packages.yml")" '^1$'
