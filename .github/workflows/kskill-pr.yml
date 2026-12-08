@@ -7,6 +7,8 @@
 # `needs:`, nothing chained by workflow_run or dispatch.
 #   1. CI: the stack's gate, `.github/workflows/kskill-ci.yml` (called; its first job also runs the repository check,
 #      ), release-please's PR included: its tree is what the version tag ships, so a person merges it after a green gate.
+#      A repository with no stack (a static site) has no gate of its own: the `checks` job waits for the other apps'
+#      checks on the head commit instead (kskill-other-checks.sh), and review and merge read it where they read CI.
 #   2. Claude review, once CI passed, on a PR an automation opened (branches renovate/, doctor/, fix/sentry-, claude/,
 #      chore/bump-lib, chore/refresh-, chore/sync-upstream; never release-please's or the release PR, which
 #      carry only reviewed work), not a draft: one comment updated in place, a verdict (OK to merge / needs a person /
@@ -120,7 +122,10 @@ jobs:
           if [ -n "$GIVEN" ]; then
             echo "stack=$GIVEN" | tee -a "$GITHUB_OUTPUT"
           else
-            node "$KSKILL_HOME/scripts/kskill-callers.mjs" stack | grep '^stack=' | tee -a "$GITHUB_OUTPUT"
+            read_stack=$(node "$KSKILL_HOME/scripts/kskill-callers.mjs" stack)
+            stack=$(sed -n 's/^stack=//p' <<<"$read_stack")
+            # none: a repository with nothing to build or test (a static site); the `checks` job is its gate.
+            echo "stack=${stack:-none}" | tee -a "$GITHUB_OUTPUT"
           fi
 
       - name: Decide the iOS packages job
@@ -149,7 +154,7 @@ jobs:
   ci:
     name: CI
     needs: title
-    if: "!cancelled() && github.event.action != 'ready_for_review'"
+    if: "!cancelled() && github.event.action != 'ready_for_review' && needs.title.outputs.stack != 'none'"
     uses: ./.github/workflows/kskill-ci.yml
     permissions:
       contents: read
@@ -160,11 +165,43 @@ jobs:
       ios: ${{ needs.title.outputs.ios }}
       xcode: ${{ needs.title.outputs.xcode }}
 
+  # The gate of a repository with no stack (a static site): the checks other apps run on the head commit, a hosting
+  # provider's preview build for one (kskill-other-checks.sh). Review and merge read it where they read CI.
+  checks:
+    name: Other checks
+    needs: title
+    if: "!cancelled() && github.event.action != 'ready_for_review' && needs.title.outputs.stack == 'none'"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    # Read with the App's token: asking `checks: read` and `statuses: read` here would change every repository's
+    # caller (its permissions are the union of this workflow's), which stops their automatic kheona-skill updates.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Mint a read-only App token
+        id: app
+        continue-on-error: true
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          permissions: '{"checks":"read","statuses":"read"}'
+
+      - name: Wait for them
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-other-checks.sh"
+
   review:
     name: Claude review
-    needs: ci
+    needs: [ci, checks]
     if: >-
-      always() && (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && github.event.action == 'ready_for_review')) &&
+      always() && (needs.ci.result == 'success' || needs.checks.result == 'success' || (needs.ci.result == 'skipped' && github.event.action == 'ready_for_review')) &&
       github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && (
         startsWith(github.head_ref, 'renovate/') ||
         startsWith(github.head_ref, 'doctor/') ||
@@ -427,9 +464,9 @@ jobs:
 
   merge:
     name: Merge if eligible
-    needs: [ci, review, dist-build]
+    needs: [ci, checks, review, dist-build]
     if: >-
-      always() && github.event.action != 'ready_for_review' && needs.ci.result == 'success' &&
+      always() && github.event.action != 'ready_for_review' && (needs.ci.result == 'success' || needs.checks.result == 'success') &&
       (needs.review.result == 'success' || needs.review.result == 'skipped') &&
       (needs.dist-build.result == 'skipped' || (needs.dist-build.result == 'success' && needs.dist-build.outputs.changed != 'true')) &&
       !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
