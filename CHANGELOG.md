@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.18.4](https://github.com/kheona-lab/kheona-skill/compare/v2.18.3...v2.18.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **renovate:** kheona-skill updates land at every Renovate run, not in a night window no run reaches ([#149](https://github.com/kheona-lab/kheona-skill/issues/149)) ([526aca6](https://github.com/kheona-lab/kheona-skill/commit/526aca6a2bf1e35aede469a9214c346d6d65c299))
+
 ## [2.18.3](https://github.com/kheona-lab/kheona-skill/compare/v2.18.2...v2.18.3) (2026-12-08)
 
 
