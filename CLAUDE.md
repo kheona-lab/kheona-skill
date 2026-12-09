@@ -24,6 +24,7 @@ Every owner brings its own GitHub App and token broker; this repository never na
 - A new secret or input goes through `.github/callers.json`, regenerated with it, so caller files stay exact. A secret a
   repository must set also goes in `scripts/kskill-setup.sh` (its `need` list and its walkthrough, `guide`): that
   command checks secrets by name only and never reads a value.
+- This repository's own Actions secret is `KSKILL_GUARD_TERMS` (the guard's private list of forbidden names, read by `guard.yml`; no expiry; set with `gh secret set KSKILL_GUARD_TERMS -R kheona-lab/kheona-skill < <list file>`). The secrets the shared workflows name are the callers': `docs/secrets.md`.
 - Third-party actions are pinned by SHA.
 - Issues and PRs: the first line says it all; anything more goes in a "Details" section.
 - Commits use the owner account's GitHub noreply address: the guard scans author and committer and rejects any other identity. Set it once per clone (`git config user.email <id>+<owner>@users.noreply.github.com`).
