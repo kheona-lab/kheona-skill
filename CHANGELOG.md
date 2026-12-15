@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.21.0](https://github.com/kheona-lab/kheona-skill/compare/v2.20.0...v2.21.0) (2026-12-15)
+
+
+### Features
+
+* **settings:** keep artifacts and run logs 14 days (K2.11) ([#156](https://github.com/kheona-lab/kheona-skill/issues/156)) ([bc44da8](https://github.com/kheona-lab/kheona-skill/commit/bc44da8c5a358a9464c848ff557f3b60722ad5e2))
+
 ## [2.20.0](https://github.com/kheona-lab/kheona-skill/compare/v2.19.0...v2.20.0) (2026-12-08)
 
 
