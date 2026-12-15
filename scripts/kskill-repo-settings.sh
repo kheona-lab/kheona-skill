@@ -126,6 +126,11 @@ for api in $apis; do
       if body=$(api_get "repos/$REPO/actions/permissions/workflow"); then
         for k in $keys; do put "$k" "$(jq --arg k "$k" '.[$k]' <<<"$body")"; done
       else for k in $keys; do err "$k" "cannot read the workflow permissions (admin needed)"; done; fi ;;
+    retention)
+      # Artifact and log retention, in days: one value per repository, capped by its organisation's.
+      if body=$(api_get "repos/$REPO/actions/permissions/artifact-and-log-retention"); then
+        for k in $keys; do put "$k" "$(jq '.days' <<<"$body")"; done
+      else for k in $keys; do err "$k" "cannot read the artifact and log retention (admin needed)"; done; fi ;;
     vulnerability_alerts)
       # 204 enabled, 404 disabled.
       api_get "repos/$REPO/vulnerability-alerts" >/dev/null; rc=$?
@@ -183,6 +188,10 @@ if [ "$APPLY" = true ]; then
     # shellcheck disable=SC2086
     if write PUT "repos/$REPO/actions/permissions/workflow" "$(body_of workflow)"; then mark $keys; else for k in $keys; do err "$k" "PUT refused: $(tr -d '\n' < "$TMP/err" | cut -c1-200)"; done; fi
   fi
+  for k in $(drifted retention); do
+    if write PUT "repos/$REPO/actions/permissions/artifact-and-log-retention" "$(jq -c --arg k "$k" '{days: .[$k]}' <<<"$(body_of retention)")"; then mark "$k"
+    else err "$k" "PUT refused: $(tr -d '\n' < "$TMP/err" | cut -c1-200)"; fi
+  done
   # A missing label is created; a label is never edited or deleted here.
   for k in $(drifted label); do
     [ "$(jq -r --arg k "$k" '.[] | select(.key == $k) | .want' <<<"$rows")" = true ] || continue

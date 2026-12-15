@@ -270,7 +270,7 @@ current version, with nothing hand-edited: `node scripts/kskill-callers.mjs chec
   **Pass:** `kskill-callers.mjs check` and the repository check are green on `main`.
 - **K2.11 Repository settings are declared once and applied by one script.** `config/repo-settings.json` lists each
   setting with its reason (squash merges, head branches deleted, no wiki, Actions on, the workflow token read-only,
-  Dependabot off, the labels the automation uses, the `KSKILL_*` variables derived from `.kheona.json`). A repository
+  artifacts and run logs kept 14 days, Dependabot off, the labels the automation uses, the `KSKILL_*` variables derived from `.kheona.json`). A repository
   departs from it only in `.kheona.json` `settings`, with a reason. Nothing in it needs a paid plan.
   **Pass:** `scripts/kskill-repo-settings.sh owner/repo` prints `repository settings OK`.
 
