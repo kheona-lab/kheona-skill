@@ -21,6 +21,8 @@
       "why": "Least privilege: every template declares its own permissions and writes with the GitHub App's token." },
     { "key": "can_approve_pull_request_reviews", "api": "workflow", "value": false,
       "why": "No template opens or approves a PR with GITHUB_TOKEN (a PR it opened would start no CI): the GitHub App's token does." },
+    { "key": "artifact_and_log_retention_days", "api": "retention", "value": 14,
+      "why": "A free organisation has 500 MB of artifact storage across its private repositories; past it every upload fails (\"Artifact storage quota has been hit\"). GitHub's default, 90 days, filled it with coverage reports (2026-12-15). 14 days still keeps a run's logs for a follow-up a week later." },
     { "key": "vulnerability_alerts", "api": "vulnerability_alerts", "value": false,
       "why": "Dependabot is off: Renovate opens a PR per known vulnerability from OSV (osvVulnerabilityAlerts, kheona-skill renovate/default.json), CI audits the locked transitives. Dependabot's alerts fed only those PRs, and its jobs on them failed where it lags a runtime (Python 3.15)." },
     { "key": "automated_security_fixes", "api": "automated_security_fixes", "value": false,

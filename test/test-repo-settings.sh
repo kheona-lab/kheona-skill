@@ -43,6 +43,7 @@ good() {
   fix "repos/$1" "{\"full_name\":\"$1\",\"fork\":${2:-false},\"topics\":${3:-[\"kheona-skill\"]},\"allow_squash_merge\":true,\"allow_merge_commit\":${2:-false},\"allow_rebase_merge\":false,\"delete_branch_on_merge\":true,\"allow_update_branch\":true,\"has_wiki\":false}"
   fix "repos/$1/actions/permissions" '{"enabled":true,"allowed_actions":"all"}'
   fix "repos/$1/actions/permissions/workflow" '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":false}'
+  fix "repos/$1/actions/permissions/artifact-and-log-retention" '{"days":14,"maximum_allowed_days":90}'
   # Dependabot alerts off: no fixture, so HTTP 404 (GitHub's answer when they are off).
   fix "repos/$1/automated-security-fixes" '{"enabled":false,"paused":false}'
   fix "repos/$1/labels?per_page=100" "$(jq -c '[.settings[] | select(.api == "label") | .label]' "$HERE/config/repo-settings.json")"
@@ -70,13 +71,14 @@ check "defaults: --apply writes nothing" "$(cat "$LOG")" ''
 good org/b
 fix repos/org/b '{"full_name":"org/b","fork":false,"topics":["kheona-skill"],"allow_squash_merge":false,"allow_merge_commit":true,"allow_rebase_merge":true,"delete_branch_on_merge":false,"allow_update_branch":false,"has_wiki":true}'
 fix repos/org/b/actions/permissions/workflow '{"default_workflow_permissions":"write","can_approve_pull_request_reviews":true}'
+fix repos/org/b/actions/permissions/artifact-and-log-retention '{"days":90,"maximum_allowed_days":90}'
 fix repos/org/b/vulnerability-alerts ''
 fix repos/org/b/automated-security-fixes '{"enabled":true,"paused":false}'
 out=$(run org/b --json); rc=$?
 check "drift: a false value is read as false, not as missing" \
   "$(j '[.settings[] | select(.key == "allow_update_branch" or .key == "has_wiki") | .have]' <<<"$out")" '[false,true]'
 check "drift: listed"                   "$(j .drift <<<"$out")" \
-  '["allow_squash_merge","allow_merge_commit","allow_rebase_merge","delete_branch_on_merge","allow_update_branch","has_wiki","default_workflow_permissions","can_approve_pull_request_reviews","vulnerability_alerts","automated_security_fixes"]'
+  '["allow_squash_merge","allow_merge_commit","allow_rebase_merge","delete_branch_on_merge","allow_update_branch","has_wiki","default_workflow_permissions","can_approve_pull_request_reviews","artifact_and_log_retention_days","vulnerability_alerts","automated_security_fixes"]'
 check "drift: any repository but a fork is squash only (release-please reads one commit per PR)" \
   "$(j '[.settings[] | select(.key == "allow_merge_commit" or .key == "allow_rebase_merge") | .want]' <<<"$out")" '[false,false]'
 check "drift: exit 1"                   "$rc" 1
@@ -85,9 +87,10 @@ out=$(run org/b --apply --json); rc=$?
 check "--apply: one write per API, Dependabot's security updates off before its alerts" "$(cat "$LOG")" \
 'PATCH repos/org/b {"allow_merge_commit":false,"allow_rebase_merge":false,"allow_squash_merge":true,"allow_update_branch":true,"delete_branch_on_merge":true,"has_wiki":false}
 PUT repos/org/b/actions/permissions/workflow {"can_approve_pull_request_reviews":false,"default_workflow_permissions":"read"}
+PUT repos/org/b/actions/permissions/artifact-and-log-retention {"days":14}
 DELETE repos/org/b/automated-security-fixes
 DELETE repos/org/b/vulnerability-alerts'
-check "--apply: everything applied, ok, exit 0" "$(j '[.ok, (.applied | length)]' <<<"$out") $rc" '[true,10] 0'
+check "--apply: everything applied, ok, exit 0" "$(j '[.ok, (.applied | length)]' <<<"$out") $rc" '[true,11] 0'
 # Turned on by an override (with its why): the alerts first, GitHub refuses the security updates without them.
 good org/v; kj org/v '{"settings":{"vulnerability_alerts":{"value":true,"why":"t"},"automated_security_fixes":{"value":true,"why":"t"}}}'
 out=$(run org/v --apply --json)
