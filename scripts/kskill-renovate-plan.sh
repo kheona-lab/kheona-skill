@@ -2,7 +2,8 @@
 # This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # Plans .github/workflows/renovate.yml: one Renovate run per owner the automation App is installed on (an
-# installation token reaches one owner). Writes <out>/owners.json (the owners with something to process) and, per owner,
+# installation token reaches one owner). Writes <out>/owners.json (the owners with something to process),
+# <out>/configs.json (every configuration by owner, on one line: the workflow's job output) and, per owner,
 # <out>/renovate-<owner>.json, the self-hosted (global) configuration of its run:
 #   - repositories: scripts/kskill-repos.sh --topic kheona-skill --forks exclude (forks get their updates through their
 #     upstream sync), plus kheona-skill itself; REPOSITORIES narrows it. Only those carrying a renovate.json are
@@ -103,3 +104,5 @@ for owner in $(printf '%s\n' "${repos[@]}" | cut -d/ -f1 | sort -fu); do
   echo "- $owner: $(jq -r 'join(", ")' <<<"$mine")"
 done
 echo "$owners" > "$OUT/owners.json"
+jq -r '.[]' <<<"$owners" | while read -r owner; do jq -c --arg o "$owner" '{($o): .}' "$OUT/renovate-$owner.json"; done |
+  jq -sc 'add // {}' > "$OUT/configs.json"

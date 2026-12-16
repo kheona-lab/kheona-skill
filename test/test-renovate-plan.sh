@@ -26,6 +26,8 @@ out=$(PATH="$T/bin:$PATH" KSKILL_BOT='example-app[bot]' KSKILL_LIB_REPO=owner/li
   REPOSITORIES='owner/repo other/repo' DRY_RUN=full bash "$HERE/scripts/kskill-renovate-plan.sh" "$T/out" 2>&1); rc=$?
 check "exits 0" "$rc" 0
 check "owners" "$(cat "$T/out/owners.json" 2>/dev/null)" '["other","owner"]'
+check "configs: each owner's configuration, on one line, for the job output" "$(wc -l < "$T/out/configs.json" | tr -d ' '):$(jq -c 'keys' "$T/out/configs.json"):$(jq -cS .owner "$T/out/configs.json" | cmp -s - <(jq -cS . "$T/out/renovate-owner.json") && echo same)" '1:["other","owner"]:same'
+check "the workflow hands them over without an artifact" "$(grep -c 'artifact@' "$HERE/.github/workflows/kskill-renovate.yml")" 0
 check "username" "$(jq -r .username "$T/out/renovate-owner.json" 2>/dev/null)" 'example-app[bot]'
 check "gitAuthor" "$(jq -r .gitAuthor "$T/out/renovate-owner.json" 2>/dev/null)" 'example-app[bot] <4242+example-app[bot]@users.noreply.github.com>'
 check "npm may fetch git dependencies (the shared configs, and lib's own reference to them)" "$(jq -c "[.npmrc, .npmrcMerge]" "$T/out/renovate-owner.json" 2>/dev/null)" '["allow-git=all\n",true]'
