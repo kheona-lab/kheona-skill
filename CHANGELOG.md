@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.21.1](https://github.com/kheona-lab/kheona-skill/compare/v2.21.0...v2.21.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **renovate:** run without artifact storage ([#158](https://github.com/kheona-lab/kheona-skill/issues/158)) ([d8afbb8](https://github.com/kheona-lab/kheona-skill/commit/d8afbb8699d36c725bcfc5ed5ebef7c59d5336fb))
+
 ## [2.21.0](https://github.com/kheona-lab/kheona-skill/compare/v2.20.0...v2.21.0) (2026-12-15)
 
 
