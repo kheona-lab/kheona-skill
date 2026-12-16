@@ -27,7 +27,8 @@
 # Where it deploys, `workflows.cd.target`: "eks" (the default: .github/actions/kskill-deploy-eks), or "custom": this
 # file runs the release check and the gate, and then only reports `deploy=custom` with the environment, commit and
 # version; the repository's own workflow does the deploy (the caller's `custom` job, kskill-callers.mjs). Its cloud
-# credentials and trust policy are the repository's own.
+# credentials and trust policy are the repository's own. A static site (no stack) deploys this way only, production
+# alone: no gate to run and no staging, so the release check asks for the release PR's own checks.
 # Never runs from a pull request but as a dry run. No paths-ignore.
 # Inert without a runner: where the Actions variable KSKILL_CD_STAGING (or KSKILL_CD_PROD) is "false", the run's jobs
 # are skipped by their `if:` before any runner starts. kheona-skill's scripts/kskill-repo-settings.sh writes those
@@ -130,6 +131,7 @@ jobs:
     outputs:
       deploy: ${{ steps.read.outputs.deploy }}
       target: ${{ steps.read.outputs.target }}
+      gate: ${{ steps.read.outputs.gate }}
       environment: ${{ steps.env.outputs.environment }}
       version: ${{ steps.env.outputs.version }}
       tested: ${{ steps.env.outputs.tested }}
@@ -202,6 +204,14 @@ jobs:
           target=$(jq -r '.workflows.cd.target // "eks"' "$f")
           case "$target" in eks|custom) ;; *) fail "workflows.cd.target must be \"eks\" or \"custom\" (found '$target')." ;; esac
           out target "$target"
+          # A repository with no stack (a static site) has nothing for the gate to build or test, and the gate refuses
+          # it. Its own workflow may still deploy it: the release check asked for the release PR's checks instead.
+          gate=stack
+          if [ "$target" = custom ]; then
+            stack=$(node "$KSKILL_HOME/scripts/kskill-callers.mjs" list | jq -r '.stack') || fail "The repository's stack cannot be read."
+            [ -n "$stack" ] || gate=none
+          fi
+          out gate "$gate"
 
           kind=$(jq -r --arg e "$env" '.workflows.cd[$e] | type' "$f")
           case "$kind" in
@@ -215,7 +225,8 @@ jobs:
 
           if [ "$target" = custom ]; then
             out deploy true
-            echo "workflows.cd.target is custom: after the gate, the repository's own workflow deploys $env."
+            if [ "$gate" = none ]; then echo "workflows.cd.target is custom, no stack: no gate to run, the repository's own workflow deploys $env."
+            else echo "workflows.cd.target is custom: after the gate, the repository's own workflow deploys $env."; fi
             exit 0
           fi
 
@@ -402,7 +413,7 @@ jobs:
     needs: [plan, image]
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.deploy == 'true'
-      && needs.image.result != 'failure' && needs.image.outputs.digest == ''
+      && needs.image.result != 'failure' && needs.image.outputs.digest == '' && needs.plan.outputs.gate != 'none'
       && (toJSON(inputs.gate) != 'false' || startsWith(github.ref, 'refs/tags/'))
     uses: ./.github/workflows/kskill-ci.yml
     # The deploy job builds the image itself, before any rollout: the gate does not build it twice.
@@ -536,7 +547,9 @@ jobs:
     if: >-
       !cancelled() && github.event_name != 'pull_request' && !inputs.dry_run && needs.plan.result == 'success'
       && needs.plan.outputs.deploy == 'true' && needs.plan.outputs.target == 'custom'
-      && (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && toJSON(inputs.gate) == 'false' && !startsWith(github.ref, 'refs/tags/')))
+      && (needs.ci.result == 'success'
+        || (needs.ci.result == 'skipped' && needs.plan.outputs.gate == 'none')
+        || (needs.ci.result == 'skipped' && toJSON(inputs.gate) == 'false' && !startsWith(github.ref, 'refs/tags/')))
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     outputs:

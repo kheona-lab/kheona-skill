@@ -65,12 +65,22 @@ check "no environment from the release check: refused"   "$out" 'release check d
 out=$(plan custom "{\"workflows\":{\"cd\":{\"target\":\"custom\",\"staging\":{},\"prod\":false}}}")
 check "target custom: deploys, no EKS settings needed"    "$out" '^deploy=true$'
 check "... handed to the repository's own workflow"       "$out" '^target=custom$'
+check "... no stack (a static site): no gate to run"       "$out" '^gate=none$'
+mkdir -p "$T/custom-node"; echo '{}' > "$T/custom-node/package.json"
+out=$(plan custom-node "{\"workflows\":{\"cd\":{\"target\":\"custom\",\"staging\":{},\"prod\":false}}}")
+check "... with a stack: the gate runs"                    "$out" '^gate=stack$'
 out=$(plan custom-off "{\"workflows\":{\"cd\":{\"target\":\"custom\",\"staging\":{},\"prod\":false}}}" prod)
 check "... an environment set to false still skips"       "$out" '^deploy=false$'
 out=$(plan target-bad "{\"workflows\":{\"cd\":{\"target\":\"gke\",\"staging\":{$E}}}}")
 check "an unknown target: refused"                        "$out" 'must be "eks" or "custom"'
 out=$(plan eks "{\"workflows\":{\"cd\":{\"staging\":{$E}}}}")
 check "default target: eks"                               "$out" '^target=eks$'
+check "... always behind the gate, even with no stack"     "$out" '^gate=stack$'
+W="$HERE/.github/workflows/kskill-deploy.yml"
+cond() { ruby -ryaml -e 'puts YAML.load_file(ARGV[0])["jobs"][ARGV[1]]["if"]' "$W" "$1"; }
+check "the gate is left out only where the plan says so"   "$(cond ci)" "needs.plan.outputs.gate != 'none'"
+check "... and the hand-over then accepts its absence"     "$(cond custom)" "needs.ci.result == 'skipped' && needs.plan.outputs.gate == 'none'"
+check "... the EKS deploy never does"                      "$(cond deploy | grep -c "outputs.gate")" '^0$'
 ROLE=arn:aws:iam::111122223333:role/example
 out=$(plan role "{\"workflows\":{\"cd\":{\"staging\":{$E,\"awsRoleArn\":\"$ROLE\"},\"prod\":{$E}}}}")
 check "awsRoleArn: this environment's role"                "$out" "^aws-role-arn=$ROLE$"

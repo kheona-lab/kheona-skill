@@ -27,9 +27,13 @@ gh secret list                                      # CLOUDFLARE_API_TOKEN scope
 Production deploys from a version tag only (K2.2, K2.8) — never on a merge to `main`, which may deploy a
 preview or staging. The cost and version-number halves of K2.8's rationale are weak here (an edge deploy is
 cheap and idempotent, and nothing finite is consumed), but the third half is not: without a release step, merged
-means live, and the site has no staging step at all. A site deployed by the edge's own Git integration is configured
-there to build production from tags, or deployed by the repository's own workflow (`workflows.cd.target: "custom"`)
-after the shared release check. A site has no stack, so no gate of kheona-skill's own: its `Kheona Skill · PR` waits
+means live, and the site has no staging step at all. A site is deployed by
+the repository's own workflow after the shared release check: `.kheona.json` `workflows.cd` =
+`{"target": "custom", "staging": false, "prod": {}}`, then `kskill-setup.sh --apply` writes the `kskill-deploy.yml`
+caller, which starts on the version tag and hands over to `.github/workflows/deploy.yml` (`on: workflow_call`, inputs
+`environment` and `version`). With no staging to wait for, the check asks for `Kheona Skill · PR` green on the release
+PR's head. The edge's own Git integration keeps the previews of the other branches only: its production deploy on a
+push to `main` is turned off. A site has no stack, so no gate of kheona-skill's own: its `Kheona Skill · PR` waits
 for the other apps' checks on the head commit (the edge's preview build: `kskill-other-checks.sh`; none on the base
 commit either: it passes at once) and merges what
 automation may merge on them, its `renovate/kheona-skill` update included (the `automerge` label). K2.3: the Cloudflare API token's scope and its owning

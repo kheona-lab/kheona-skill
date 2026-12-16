@@ -20,6 +20,7 @@ for ((i = 1; i < ${#args[@]}; i++)); do case "${args[i]}" in --jq) jqx=${args[i+
 case "$path" in
   */compare/*) f=compare.json ;;
   */tags\?*) f=tags.json ;;
+  */contents/.github/workflows\?ref=*) f=workflows.json ;;
   */commits/*/pulls) f=pulls.json ;;
   */commits/*) f=commit.json ;;
   */pulls/*) f=pr.json ;;
@@ -47,6 +48,7 @@ good() { # a release PR merged by a person, staging green on the parent
   put perm-ann.json '{"role_name":"write"}'
   put perm-bob.json '{"role_name":"read"}'
   put repo.json '{"fork":false}'
+  put workflows.json '[{"name":"kskill-deploy.yml"},{"name":"kskill-main.yml"},{"name":"kskill-pr.yml"}]'
 }
 run() { # run <event> <ref> [actor]
   : > "$T/out"
@@ -110,6 +112,29 @@ put release.json '{"draft":true}'
 out=$(run push refs/tags/v1.10.0 ann);          check "a fork's tag with no published release: refused" "$out" 'not a published release'
 good; rm "$FAKE/repo.json"
 out=$(run push refs/tags/v1.10.0);              check "fork unknown: refused"                      "$out" 'does not deploy when unsure'
+
+# A repository with no stack (a static site) has no Kheona Skill · Main: production waits for the release PR's checks.
+H=cccccccccccccccccccccccccccccccccccccccc
+site() { good; put workflows.json '[{"name":"kskill-deploy.yml"},{"name":"kskill-pr.yml"}]'
+  put pr.json "{\"head\":{\"ref\":\"release-please--branches--main\",\"sha\":\"$H\",\"repo\":{\"full_name\":\"o/r\"}},\"merged_by\":{\"login\":\"ann\",\"type\":\"User\"}}"
+  prrun completed '"success"'; }
+prrun() { put runs.json "{\"workflow_runs\":[{\"path\":\".github/workflows/kskill-pr.yml\",\"head_branch\":\"release-please--branches--main\",\"status\":\"$1\",\"conclusion\":$2,\"html_url\":\"https://run/3\"}]}"; }
+site
+out=$(run push refs/tags/v1.10.0);              check "no Main workflow, the release PR's checks passed: prod" "$out" '^environment=prod$'
+check "... saying what it relied on"                                                                "$out" 'its checks passed on ccccccc'
+check "... no tested commit (no staging image)"                                                     "$(grep -c '^tested=' <<<"$out")" '^0$'
+prrun completed '"failure"'
+out=$(run push refs/tags/v1.10.0);              check "... the release PR's checks failed: refused" "$out" 'Kheona Skill · PR has not passed on ccccccc'
+prrun in_progress null
+out=$(KSKILL_MAIN_WAIT_SECONDS=0 run push refs/tags/v1.10.0); check "... still running past the wait: refused" "$out" 'PR still runs on ccccccc'
+put runs.json '{"workflow_runs":[]}'
+out=$(run push refs/tags/v1.10.0);              check "... they never ran: refused"                "$out" 'has not passed on ccccccc'
+site; put workflows.json '[{"name":"kskill-deploy.yml"}]'
+out=$(run push refs/tags/v1.10.0);              check "... neither Main nor PR workflow: refused"  "$out" 'neither kskill-main.yml nor kskill-pr.yml'
+site; rm "$FAKE/workflows.json"
+out=$(run push refs/tags/v1.10.0);              check "... the workflows cannot be listed: refused" "$out" 'does not deploy when unsure'
+good; prrun completed '"success"'
+out=$(run push refs/tags/v1.10.0);              check "with a Main workflow, the PR's checks are not enough: refused" "$out" 'production waits for staging'
 
 echo "release-check: $pass passed, $failn failed"
 [ "$failn" = 0 ]

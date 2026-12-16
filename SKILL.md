@@ -229,7 +229,8 @@ current version, with nothing hand-edited: `node scripts/kskill-callers.mjs chec
   release with the App token, and the tag's push starts `kskill-deploy.yml` or `kskill-deliver.yml`. The environment
   comes from the ref, never an input (`.github/scripts/kskill-release-check.sh`): `main` is staging, a version tag is
   production, nothing else deploys. A tag deploys only a person's release: `vMAJOR.MINOR.PATCH` on `main`, the newest,
-  the squash merge of release-please's PR by a person with write access, staging passed on the commit before.
+  the squash merge of release-please's PR by a person with write access, staging passed on the commit before (a static
+  site has no staging: the release PR's own checks passed).
   A rollback is the same workflow started by hand on an earlier tag (the release's image digest, when the registry still
   holds it); an app fixes forward. A fork releases production from a release a person publishes (the parent's version,
   on `main`). A library's release PR merges once its gate passed (`workflows.releasePlease.merge: "gate"`); its tag

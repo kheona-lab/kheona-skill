@@ -84,6 +84,15 @@ check "Python: a service" "$(node "$C" stack --repo "$R" | tr '\n' ' ')" '^stack
 R=$T/nostack; mkdir -p "$R"; echo '{"role":"project"}' > "$R/.kheona.json"; w "$R"
 check "no stack: @claude, the inbox, release-please and the PR workflow, no CI or main" "$(ls "$R/.github/workflows" | tr '\n' ' ')" '^kskill-claude.yml kskill-inbox.yml kskill-pr.yml kskill-release-please.yml $'
 out=$(node "$C" stack --repo "$R" 2>&1); check "... and the gate's stack read fails, never passes silently" "$?:$out" '^1:::error::No stack'
+echo '{"role":"project","workflows":{"cd":{"target":"custom","staging":false,"prod":{}}}}' > "$R/.kheona.json"; w "$R"
+check "... a site its own workflow deploys: the deploy caller too" "$(ls "$R/.github/workflows" | tr '\n' ' ')" '^kskill-claude.yml kskill-deploy.yml kskill-inbox.yml kskill-pr.yml kskill-release-please.yml $'
+check "... handing over to it, on a version tag" "$(tr '\n' ' ' < "$R/.github/workflows/kskill-deploy.yml")" 'tags: \["v\*"\].*uses: ./.github/workflows/deploy.yml'
+node "$C" check --repo "$R"; check "... and the check passes" "$?" '^0$'
+rm "$R/.github/workflows/kskill-deploy.yml"
+for cd in '"target":"custom","staging":false,"prod":false' '"target":"custom","enabled":false,"prod":{}' '"staging":false,"prod":{}'; do
+  echo "{\"role\":\"project\",\"workflows\":{\"cd\":{$cd}}}" > "$R/.kheona.json"
+  check "... none with $cd" "$(node "$C" list --repo "$R" | jq -c '[.callers[].file] | index("kskill-deploy.yml")')" '^null$'
+done
 R=$T/inf; mkdir -p "$R"; echo '{"role":"infra"}' > "$R/.kheona.json"; w "$R"
 check "infra: the PR alone" "$(ls "$R/.github/workflows" | tr '\n' ' ')" '^kskill-pr.yml $'
 check "... the stack: infra, no stack named in the caller" "$(node "$C" stack --repo "$R" | head -1):$(grep -c 'stack:' "$R/.github/workflows/kskill-pr.yml")" '^stack=infra:0$'

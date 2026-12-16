@@ -70,8 +70,13 @@ export function needed() {
   const role = CFG.role || 'project';
   const out = [];
   // No stack: nothing to build or test, but @claude, the inbox and release-please need none, and the PR workflow
-  // gates on the other apps' checks (a hosting provider's build) and merges what automation may merge.
-  if (!stack) return { stack, files: ['kskill-pr.yml', 'kskill-claude.yml', 'kskill-inbox.yml', 'kskill-release-please.yml'] };
+  // gates on the other apps' checks (a hosting provider's build) and merges what automation may merge. A site its own
+  // workflow deploys (target "custom", a prod target) gets the production deploy's caller too; it has no staging.
+  if (!stack) {
+    const cd = CFG.workflows?.cd;
+    const ships = role !== 'library' && cd?.target === 'custom' && cd.enabled !== false && isTarget(cd.prod);
+    return { stack, files: ['kskill-pr.yml', 'kskill-claude.yml', 'kskill-inbox.yml', 'kskill-release-please.yml', ...(ships ? ['kskill-deploy.yml'] : [])] };
+  }
   out.push('kskill-pr.yml');
   if (stack === 'infra') return { stack, files: out };
   out.push('kskill-claude.yml', 'kskill-inbox.yml', 'kskill-release-please.yml');
