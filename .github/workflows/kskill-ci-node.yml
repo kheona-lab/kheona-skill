@@ -149,6 +149,7 @@ jobs:
         run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" record
 
       - name: Upload the tested tree
+        continue-on-error: true   # a report: an artifact quota reached fails no run
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -368,6 +369,7 @@ jobs:
 
       # the raw report on every run, so "what is untested" is answerable without rerunning anything.
       - name: Upload the coverage report
+        continue-on-error: true   # a report: an artifact quota reached fails no run
         if: always() && needs.setup.outputs.run_coverageReport == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       owners: ${{ steps.plan.outputs.owners }}
+      configs: ${{ steps.plan.outputs.configs }}
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -82,14 +83,8 @@ jobs:
         run: |
           KSKILL_SHA=$(basename "$KSKILL_HOME") bash "$KSKILL_HOME/scripts/kskill-renovate-plan.sh" "$RUNNER_TEMP/renovate" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "owners=$(cat "$RUNNER_TEMP/renovate/owners.json")" >> "$GITHUB_OUTPUT"
+          echo "configs=$(cat "$RUNNER_TEMP/renovate/configs.json")" >> "$GITHUB_OUTPUT"
           rm -rf "$RUNNER_TEMP/kskill-app"
-
-      - name: Keep the configurations
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: renovate-config
-          path: ${{ runner.temp }}/renovate/renovate-*.json
-          retention-days: 7
 
   renovate:
     name: Renovate ${{ matrix.owner }}
@@ -109,11 +104,14 @@ jobs:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
 
-      - name: Download the configuration
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: renovate-config
-          path: ${{ runner.temp }}/renovate
+      # From the plan's job output, not an artifact: an organisation out of artifact storage still gets its updates.
+      - name: Write the configuration
+        env:
+          CONFIG: ${{ toJSON(fromJSON(needs.plan.outputs.configs)[matrix.owner]) }}
+          OWNER: ${{ matrix.owner }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/renovate"
+          jq -e 'select(type == "object")' <<<"$CONFIG" > "$RUNNER_TEMP/renovate/renovate-$OWNER.json"
 
       # The owner's installation token: Renovate's platform token (branches, PRs, merges). One token per owner is the
       # broker's across-owners grant (its acrossOwners policy), the same as the plan's.
