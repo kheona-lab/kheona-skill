@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.22.0](https://github.com/kheona-lab/kheona-skill/compare/v2.21.1...v2.22.0) (2026-12-18)
+
+
+### Features
+
+* KSKILL_RUNNER_LINUX sends the Linux jobs to a self-hosted runner ([#161](https://github.com/kheona-lab/kheona-skill/issues/161)) ([8d87175](https://github.com/kheona-lab/kheona-skill/commit/8d871759dcd6a917e125491952c70c4063f6b936))
+
 ## [2.21.1](https://github.com/kheona-lab/kheona-skill/compare/v2.21.0...v2.21.1) (2026-12-16)
 
 
