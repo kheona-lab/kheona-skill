@@ -73,6 +73,7 @@ Every value comes from the calling repository, set as an Actions variable on the
 | `KSKILL_DIST_REBUILD` | PR | `true` rebuilds a committed output on the PR's branch |
 | `KSKILL_CD_STAGING`, `KSKILL_CD_PROD` | Deploy, delivery | `false` turns that environment off (`PROD`: version tags) |
 | `KSKILL_CD` | Deploy, delivery, PR, settings | A fork's own deploy settings: a JSON object of `workflows.cd` keys (`staging`, `prod`, `platform`, ...), each replacing the file's. Set by a person (`gh variable set KSKILL_CD -R owner/fork < cd.json`); never in a commit (below) |
+| `KSKILL_RUNNER_LINUX` | every workflow | A self-hosted runner's label for the Linux jobs that run on `ubuntu-26.04` (unset: GitHub's runner). ARM image builds and macOS jobs never move. Self-hosted runners only for private repositories: [free-plan.md](free-plan.md#a-self-hosted-linux-runner) |
 | `BUILD_NUMBER_OVERRIDE` | Flutter delivery | Replaces the build number for one run |
 | `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_REGION_URL` | Sentry triage | Which Sentry project to read |
 

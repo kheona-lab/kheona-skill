@@ -41,7 +41,7 @@ jobs:
     concurrency:
       group: kskill-sync-upstream-notify
       cancel-in-progress: true
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -76,7 +76,7 @@ jobs:
     name: Mirror the release tags (library fork)
     # Fork side: the sync landed on the default branch. Not the parent (above).
     if: ${{ github.event.repository.fork && vars.KSKILL_TOKEN_BROKER_URL != '' }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 10
     concurrency:
       group: kskill-fork-release

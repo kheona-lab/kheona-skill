@@ -70,7 +70,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     outputs:
       python: ${{ steps.read.outputs.python }}
@@ -198,7 +198,7 @@ jobs:
     name: Lint, typecheck and test
     needs: config
     if: needs.config.outputs.reused != 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 20
     env:
       PACKAGE: ${{ needs.config.outputs.package }}
@@ -324,7 +324,7 @@ jobs:
     if: >-
       needs.config.outputs.docker == 'true' && needs.config.outputs.reused != 'true' &&
       github.event_name != 'pull_request' && toJSON(inputs.image) != 'false'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 20
     steps:
       - name: Check out
