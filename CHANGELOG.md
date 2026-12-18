@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.22.1](https://github.com/kheona-lab/kheona-skill/compare/v2.22.0...v2.22.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **repos:** pass the repository listing through files, not argv ([#163](https://github.com/kheona-lab/kheona-skill/issues/163)) ([2ba65d8](https://github.com/kheona-lab/kheona-skill/commit/2ba65d8718600533ce0a2a48f8c1081c6dbfb4fc))
+
 ## [2.22.0](https://github.com/kheona-lab/kheona-skill/compare/v2.21.1...v2.22.0) (2026-12-18)
 
 
