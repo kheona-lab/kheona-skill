@@ -93,7 +93,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 30
     steps:
       - name: Reach this version's files
@@ -383,7 +383,7 @@ jobs:
   ios-plan:
     name: iOS packages · plan
     if: github.event_name == 'pull_request' && inputs.ios == ''
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read

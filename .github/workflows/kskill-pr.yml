@@ -89,7 +89,7 @@ jobs:
   title:
     name: Conventional title
     if: github.event.action != 'ready_for_review'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -172,7 +172,7 @@ jobs:
     name: Other checks
     needs: title
     if: "!cancelled() && github.event.action != 'ready_for_review' && needs.title.outputs.stack == 'none'"
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 25
     # Read with the App's token: asking `checks: read` here would change every repository's
     # caller (its permissions are the union of this workflow's), which stops their automatic kheona-skill updates.
@@ -213,7 +213,7 @@ jobs:
         startsWith(github.head_ref, 'chore/refresh-') ||
         startsWith(github.head_ref, 'chore/sync-upstream')
       )
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -361,7 +361,7 @@ jobs:
       vars.KSKILL_DIST_REBUILD == 'true' && github.event.action != 'ready_for_review' &&
       startsWith(github.head_ref, 'renovate/') && github.event.pull_request.user.login == vars.KSKILL_BOT &&
       github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -418,7 +418,7 @@ jobs:
     name: Commit the rebuilt dist
     needs: dist-build
     if: needs.dist-build.outputs.changed == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -481,7 +481,7 @@ jobs:
         startsWith(github.head_ref, 'claude/') ||
         github.head_ref == 'chore/sync-upstream' ||
         startsWith(github.head_ref, 'release-please--'))
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read

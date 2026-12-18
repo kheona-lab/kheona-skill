@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   recheck:
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 20
     permissions:
       contents: read
