@@ -63,6 +63,9 @@ case "$tok $url" in
   "t2 https://api.github.com/installation/repositories?per_page=100&page=1") echo '{"repositories":[{"full_name":"two/b","fork":true,"archived":false}]}' ;;
   "t1 https://api.github.com/repos/one/a/topics") echo '{"names":["kheona-skill"]}' ;;
   "t2 https://api.github.com/repos/two/b/topics") echo '{"names":["kheona-skill","kheona-lib"]}' ;;
+  "t3 https://api.github.com/installation/repositories?per_page=100&page=1")
+    printf '{"repositories":[{"full_name":"three/big","fork":false,"archived":false,"description":"%s"}]}\n' "$(head -c 1500000 /dev/zero | tr '\0' x)" ;;
+  "t3 https://api.github.com/repos/three/big/topics") echo '{"names":["kheona-skill"]}' ;;
   *) echo "fake curl: unexpected $tok $url" >&2; exit 22 ;;
 esac
 FAKE
@@ -70,6 +73,9 @@ chmod +x "$T/curlbin/curl"
 echo '{"one":"t1","two":"t2"}' > "$T/tokens.json"
 check "App tokens: each installation, topics per repository" "$(PATH="$T/curlbin:$T/nogh:$PATH" KSKILL_APP_TOKENS="$T/tokens.json" bash "$REPOS" --topic kheona-skill)" $'one/a\ntwo/b'
 check "App tokens: --forks only"                             "$(PATH="$T/curlbin:$T/nogh:$PATH" KSKILL_APP_TOKENS="$T/tokens.json" bash "$REPOS" --topic kheona-lib --forks only)" 'two/b'
+# A listing larger than one command-line argument may be (GitHub's repository objects are large): never passed in argv.
+echo '{"one":"t1","three":"t3"}' > "$T/tokens-big.json"
+check "App tokens: a listing too large for an argument"      "$(PATH="$T/curlbin:$T/nogh:$PATH" KSKILL_APP_TOKENS="$T/tokens-big.json" bash "$REPOS" --topic kheona-skill 2>&1)" $'one/a\nthree/big'
 
 # Accepted spellings (scripts/kskill-topics.json): kskill is kheona-skill, klib is kheona-lib; nothing else is.
 cat > "$T/aliases.json" <<'JSON'
