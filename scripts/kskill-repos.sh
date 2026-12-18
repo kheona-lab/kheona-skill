@@ -54,7 +54,8 @@ elif [ -n "${KSKILL_APP_TOKENS:-}" ]; then
         topics=$(get "$token" "repos/$name/topics" | jq -c '.names') || exit 1
         batch=$(jq -c --arg n "$name" --argjson t "$topics" 'map(if .full_name == $n then .topics = $t else . end)' <<<"$batch")
       done < <(jq -r '.[] | select(.archived | not) | .full_name' <<<"$batch")
-      listing=$(jq -c --argjson b "$batch" '. + $b' <<<"$listing")
+      # Through files, never argv: a page of repository objects can exceed one argument's size limit (E2BIG).
+      listing=$(jq -c -s '.[0] + .[1]' <(printf '%s' "$listing") <(printf '%s' "$batch"))
       [ "$(jq length <<<"$batch")" -eq 100 ] || break
       page=$((page + 1))
     done
