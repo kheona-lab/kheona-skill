@@ -155,7 +155,7 @@ jobs:
         with:
           name: kskill-tested-tree-${{ steps.tree.outputs.tree }}
           path: ${{ steps.tree.outputs.file }}
-          retention-days: 14
+          retention-days: 3
           overwrite: true
 
       - name: Look for a green PR run of this tree
@@ -376,8 +376,8 @@ jobs:
           name: coverage
           path: ${{ needs.setup.outputs.coverage_path }}
           if-no-files-found: warn
-          # 7 days, not the 90-day default: one report per run is storage billed for as long as it is kept.
-          retention-days: 7
+          # 1 day, not the 90-day default: one report per run is storage billed for as long as it is kept.
+          retention-days: 1
 
   docker:
     name: Build the Docker image

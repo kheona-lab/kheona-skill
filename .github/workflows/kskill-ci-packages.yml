@@ -91,7 +91,7 @@ jobs:
         with:
           name: kskill-tested-tree-${{ steps.tree.outputs.tree }}
           path: ${{ steps.tree.outputs.file }}
-          retention-days: 14
+          retention-days: 3
           overwrite: true
 
       - name: Look for a green PR run of this tree
@@ -280,7 +280,7 @@ jobs:
           name: ${{ steps.artifact.outputs.name }}
           path: ${{ matrix.package.path }}/coverage/lcov.info
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 1
 
   node:
     name: Node packages
