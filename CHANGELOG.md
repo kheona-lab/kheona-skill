@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.22.2](https://github.com/kheona-lab/kheona-skill/compare/v2.22.1...v2.22.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ci:** keep the tested tree 3 days and coverage reports 1 day ([#165](https://github.com/kheona-lab/kheona-skill/issues/165)) ([80fddf7](https://github.com/kheona-lab/kheona-skill/commit/80fddf73fec9995a12440b039c88db32361a14de))
+
 ## [2.22.1](https://github.com/kheona-lab/kheona-skill/compare/v2.22.0...v2.22.1) (2026-12-18)
 
 
