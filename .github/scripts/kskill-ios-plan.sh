@@ -5,7 +5,9 @@
 # sparse checkout will do: ios/ is looked up in the commit's tree). Prints `run=true|false` and `xcode=<version>`, for
 # $GITHUB_OUTPUT. Runs only on a pull request that changes pubspec.lock, ios/, or pubspec.yaml beyond its version
 # line (kskill-pr-files.sh), in an app with ios/ (or .kheona.json workflows.ci.iosPackages true). Any other event:
-# false (a tag is covered by the delivery's own iOS lane).
+# false (a tag is covered by the delivery's own iOS lane). Then skipped when a green iOS-packages job already resolved
+# the same inputs (kskill-ios-key.sh: an Actions cache entry under that key, which the job saves): a PR that changed
+# pubspec.lock once pays for macOS once, not on every later push. Listing the caches needs actions: read.
 # Env: EVENT_NAME, and on a pull request GH_REPO, BASE, HEAD (gh calls GitHub's compare), KSKILL_HOME.
 # Used by kskill-pr.yml's first job and kskill-ci-flutter.yml's iOS plan (a caller that decided nothing).
 set -euo pipefail
@@ -34,6 +36,16 @@ else
     echo "::warning::Could not list the PR's files: resolving anyway." >&2; run=true
   fi
   [ "$run" = true ] || echo "iOS packages: this PR changes no pubspec.lock or ios/ file, nor pubspec.yaml beyond its version." >&2
+  if [ "$run" = true ]; then
+    key=$(bash "$KSKILL_HOME/.github/scripts/kskill-ios-key.sh")
+    if n=$(gh api "repos/$GH_REPO/actions/caches?key=$key" --jq '.total_count'); then
+      if [ "${n:-0}" -gt 0 ]; then
+        run=false; echo "iOS packages: these iOS inputs already resolved green ($key): skipped." >&2
+      fi
+    else
+      echo "::warning::Could not look up earlier iOS packages results: resolving anyway." >&2
+    fi
+  fi
 fi
 echo "run=$run"
 echo "xcode=$xcode"
