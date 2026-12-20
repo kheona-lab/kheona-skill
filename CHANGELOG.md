@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.23.0](https://github.com/kheona-lab/kheona-skill/compare/v2.22.3...v2.23.0) (2026-12-20)
+
+
+### Features
+
+* **ci:** KSKILL_RUNNER_MACOS runs the iOS packages check on a self-hosted Mac ([#169](https://github.com/kheona-lab/kheona-skill/issues/169)) ([dab98a2](https://github.com/kheona-lab/kheona-skill/commit/dab98a2de840258567d48604c30ff672d1fde98d))
+
 ## [2.22.3](https://github.com/kheona-lab/kheona-skill/compare/v2.22.2...v2.22.3) (2026-12-20)
 
 
