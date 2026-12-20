@@ -460,7 +460,7 @@ Pure-Dart packages are **not** covered by this exception — see K4.3.
 In the K4 bootstrap phase (`.kheona.json` `"phase": "bootstrap"`, SKILL.md K4) an app with no `test/` directory
 passes, and a package's `failUnder` is reported, not enforced.
 
-**K4.3 — the CI gate. For Flutter, CI collects coverage and publishes it, but gates on nothing.**
+**K4.3 — the CI gate. For Flutter, CI gates on no coverage; it collects and publishes it only when asked** (`workflows.ci.coverageReport: true`). Off by default since kheona-skill 2.24: `--coverage` nearly doubled one app's suite (66 s → 125 s, 205 test files) for a report nothing reads. Turn it on while you work through what is untested, then off.
 
 ```yaml
 - run: flutter test --coverage

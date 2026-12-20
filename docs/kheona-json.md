@@ -11,6 +11,8 @@ Each shared workflow's header comment lists the keys it reads, their types and d
 | `phase` | `established` | `bootstrap` refuses the first release and reports the coverage floor without enforcing it |
 | `workflows.automerge.enabled` | `true` | `false` stops merging automation PRs |
 | `workflows.ci.skip.<check>` | none | Turns a check off; the value is the reason |
+| `workflows.ci.checks` | `[]` | Flutter: repository commands run after analyze, each must exit 0. A command, or `{"run", "paths"}`: with `paths` (bash patterns, `*` crossing `/`), a pull request runs it only when it changes a matching file; every other run, or a PR whose files cannot be listed, runs it |
+| `workflows.ci.coverageReport` | `false` | Flutter: `flutter test --coverage` and the `coverage-lcov` artifact (which files no test imports). Never a gate; off by default, it nearly doubles the suite's time |
 | `workflows.ci.packages` | `[]` | Packages verified on their own: `"path"` or `{"path", "failUnder", "formatPaths", "checks"}`. Next to an app at the root, checked in its gate; with no project at the root, the stack `packages`: one CI job per package, its stack read from its folder (`pubspec.yaml`: Flutter or Dart; `package.json`: Node, not supported yet). The release PR carries each listed package's (and the root's) `pubspec.lock` with its `path:` dependencies at their new version |
 | `workflows.cd.target` | `eks` | `custom`: the repository's own workflow deploys, after the release check and the gate |
 | `workflows.cd.custom.workflow` | `deploy.yml` | That workflow (`on: workflow_call`, inputs `environment` and `version`) |

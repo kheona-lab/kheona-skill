@@ -171,17 +171,42 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
 
+      # Renovate's caches (the repository cache and the package lookups) kept between runs, one per owner: a run then
+      # re-reads only what changed since the last one instead of every branch, lockfile and registry answer. Saved even
+      # when Renovate fails (what it fetched stays useful); the newest save wins (restore-keys prefix).
+      - name: Restore Renovate's cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/renovate-cache
+          key: kskill-renovate-${{ matrix.owner }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: kskill-renovate-${{ matrix.owner }}-
+
+      # Renovate's container runs as its own user (uid 12021): the mounted directory must be writable by it.
+      - name: Open the cache to Renovate's container
+        run: mkdir -p "$RUNNER_TEMP/renovate-cache" && chmod -R a+rwX "$RUNNER_TEMP/renovate-cache"
+
       - name: Run Renovate
         uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
         env:
           LOG_LEVEL: ${{ inputs.dry_run && 'debug' || 'info' }}
+          RENOVATE_REPOSITORY_CACHE: enabled
+          RENOVATE_CACHE_DIR: /tmp/renovate/cache
         with:
           token: ${{ steps.owner.outputs.token }}
           configurationFile: ${{ runner.temp }}/renovate/renovate-${{ matrix.owner }}.json
           renovate-version: "45.20.1"
+          docker-volumes: /tmp:/tmp;${{ runner.temp }}/renovate-cache:/tmp/renovate/cache
           additional-env-list: |
             GIT_CONFIG_COUNT
             GIT_CONFIG_KEY_0
             GIT_CONFIG_VALUE_0
             GIT_CONFIG_KEY_1
             GIT_CONFIG_VALUE_1
+
+      - name: Save Renovate's cache
+        if: ${{ !cancelled() && !inputs.dry_run }}
+        continue-on-error: true   # a cache that cannot be saved costs the next run time, never this run
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/renovate-cache
+          key: kskill-renovate-${{ matrix.owner }}-${{ github.run_id }}-${{ github.run_attempt }}
