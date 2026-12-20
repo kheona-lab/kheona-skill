@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.22.3](https://github.com/kheona-lab/kheona-skill/compare/v2.22.2...v2.22.3) (2026-12-20)
+
+
+### Performance Improvements
+
+* **ci:** fewer runner minutes: kheona-skill bumps twice a week, iOS packages once per input, no SDK cache on self-hosted ([#167](https://github.com/kheona-lab/kheona-skill/issues/167)) ([254d848](https://github.com/kheona-lab/kheona-skill/commit/254d8485b89a71a116396859fc6c3ac41e8a6d45))
+
 ## [2.22.2](https://github.com/kheona-lab/kheona-skill/compare/v2.22.1...v2.22.2) (2026-12-19)
 
 
