@@ -15,7 +15,7 @@
 # Order : install from the lockfile, Android toolchain, format, analyze, repository
 # checks, local packages, tests, then the OSV scan of the lockfiles (a warning, never a failure here; on a PR
 # only when it changes a pubspec.lock or an osv-scanner.toml).
-# Coverage is collected and uploaded, never gated : no lcov, no percentage, no floor. The Flutter version is read from .fvmrc / pubspec.yaml (kskill-flutter-version.sh).
+# Coverage is never gated: no lcov, no percentage, no floor; collected and uploaded only with workflows.ci.coverageReport. The Flutter version is read from .fvmrc / pubspec.yaml (kskill-flutter-version.sh).
 # iOS Swift packages: Verify fails when ios/ tracks more than one Package.resolved and they differ (Xcode reads the
 # workspace's; a stale copy crashes its package resolution). On a pull request that changes pubspec.yaml (beyond its
 # `version:` line: a release PR's bump resolves nothing), pubspec.lock or anything under ios/, `iOS packages` (macOS, the delivery's Xcode) runs the resolution the iOS
@@ -26,10 +26,15 @@
 #   androidToolchain  boolean   default: true when android/ exists. Runs kskill-check-flutter-toolchain.sh.
 #   formatPaths       string[]  default: ["lib", "test"]. Directories `dart format` checks; each package path is
 #                               added. A listed directory that does not exist is skipped.
-#   checks            string[]  default: []. Repository commands run after analyze, each must exit 0
+#   checks            array     default: []. Repository commands run after analyze, each must exit 0
 #                               (e.g. "./tool/check_invariants.sh"). They come from the repository, like its code.
+#                               A command or {"run": "<command>", "paths": ["web/*", "pubspec.lock"]}: with `paths`,
+#                               a pull request runs it only when it changes a file matching one of them (bash
+#                               patterns, `*` crossing `/`); any other run, 300+ changed files or an API error run it.
 #   testConcurrency   integer   default: the runner's CPU count. `flutter test --concurrency`: package:test would
 #                               otherwise run half as many test files at once (one, on a 2-CPU runner).
+#   coverageReport    boolean   default: false. `flutter test --coverage` and the coverage-lcov artifact (the per-file
+#                               list of what no test imports). Off by default: it nearly doubles the suite's time.
 #   iosPackages       boolean   default: true when ios/ exists. Runs the `iOS packages` job (above).
 #   packages          array     default: []. Local packages verified on their own (kskill-flutter-package.sh):
 #                               "packages/x" or {"path": "packages/x", "failUnder": 90}. failUnder is the
@@ -195,6 +200,8 @@ jobs:
 
           packages=$(ci '[(.packages // [])[] | if type == "string" then {path: .} else . end]')
           checks=$(ci '.checks // []')
+          coverage=$(ci '.coverageReport // false')
+          [ "$coverage" = true ] || [ "$coverage" = false ] || { echo "::error file=.kheona.json::workflows.ci.coverageReport must be true or false (got $coverage)."; exit 1; }
           paths=$(ci '(.formatPaths // ["lib", "test"])[]' | jq -r .)
           paths="$paths $(jq -r '.[].path' <<<"$packages")"
           format_paths=""
@@ -206,8 +213,9 @@ jobs:
             echo "checks=$checks"
             echo "format_paths=${format_paths# }"
             echo "test_concurrency=$jobs"
+            echo "coverage=$coverage"
           } >> "$GITHUB_OUTPUT"
-          echo "androidToolchain=$android packages=$packages checks=$checks testConcurrency=$jobs format:${format_paths}"
+          echo "androidToolchain=$android packages=$packages checks=$checks testConcurrency=$jobs coverageReport=$coverage format:${format_paths}"
 
       - name: Read the Flutter version
         id: flutter
@@ -270,18 +278,18 @@ jobs:
         if: steps.reuse.outputs.reused != 'true'
         run: flutter analyze
 
+      # A check with `paths` runs on a pull request only when the PR changes a matching file (kskill-repo-checks.sh): a
+      # web build that no changed file can affect is a few minutes saved per PR.
       - name: Run the repository checks
         if: steps.reuse.outputs.reused != 'true' && steps.config.outputs.checks != '[]'
         env:
           CHECKS: ${{ steps.config.outputs.checks }}
-        run: |
-          status=0
-          while IFS= read -r cmd; do
-            echo "::group::$cmd"
-            bash -c "$cmd" || { echo "::error::Repository check failed: $cmd"; status=1; }
-            echo "::endgroup::"
-          done < <(jq -r '.[]' <<<"$CHECKS")
-          exit "$status"
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-repo-checks.sh"
 
       - name: Verify the local packages
         if: steps.reuse.outputs.reused != 'true' && steps.config.outputs.packages != '[]'
@@ -299,18 +307,20 @@ jobs:
           done < <(jq -r '.[] | [.path, (.failUnder // "" | tostring)] | @tsv' <<<"$PACKAGES")
           exit "$status"
 
-      # --coverage writes coverage/lcov.info for the artifact below and for nothing else: the total omits
-      # every file no test imports, so only the per-file records are meaningful. Never parse it here.
+      # --coverage (workflows.ci.coverageReport) writes coverage/lcov.info for the artifact below and for nothing
+      # else: the total omits every file no test imports, so only the per-file records are meaningful. Never parse it
+      # here. Off by default: it nearly doubled one app's suite (66 s → 125 s, 205 test files), for a report nothing reads.
       - name: Run the tests
         if: steps.reuse.outputs.reused != 'true'
         env:
           PHASE: ${{ steps.phase.outputs.phase }}
           JOBS: ${{ steps.config.outputs.test_concurrency }}
+          COVERAGE: ${{ steps.config.outputs.coverage }}
         run: |
           if [ ! -d test ] && [ "$PHASE" = bootstrap ]; then
             echo "::notice::No test/ directory yet: accepted in the bootstrap phase."; exit 0
           fi
-          flutter test --coverage --concurrency="$JOBS"
+          if [ "$COVERAGE" = true ]; then flutter test --coverage --concurrency="$JOBS"; else flutter test --concurrency="$JOBS"; fi
 
       # On a PR the scan runs only when the PR changes a pubspec.lock or an osv-scanner.toml: an advisory against
       # unchanged lockfiles is the weekly `security-scan` job's news, not this PR's. The PR's files come from the
@@ -367,7 +377,7 @@ jobs:
 
       - name: Upload the coverage report
         continue-on-error: true   # a report: an artifact quota reached fails no run
-        if: always() && steps.reuse.outputs.reused != 'true' # a failing suite is when the report matters most
+        if: always() && steps.reuse.outputs.reused != 'true' && steps.config.outputs.coverage == 'true' # a failing suite is when the report matters most
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-lcov
