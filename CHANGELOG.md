@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.24.0](https://github.com/kheona-lab/kheona-skill/compare/v2.23.0...v2.24.0) (2026-12-20)
+
+
+### Features
+
+* **ci:** fewer runner minutes: Flutter coverage opt-in, path-scoped repository checks, Renovate cache ([#172](https://github.com/kheona-lab/kheona-skill/issues/172)) ([7889f8d](https://github.com/kheona-lab/kheona-skill/commit/7889f8d4cee9995cc185bdf741ec60f505050150))
+
 ## [2.23.0](https://github.com/kheona-lab/kheona-skill/compare/v2.22.3...v2.23.0) (2026-12-20)
 
 
