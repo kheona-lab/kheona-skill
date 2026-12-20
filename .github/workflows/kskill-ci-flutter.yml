@@ -420,8 +420,9 @@ jobs:
     name: iOS packages
     needs: ios-plan
     if: "!cancelled() && needs.ios-plan.result != 'failure' && (inputs.ios || needs.ios-plan.outputs.run) == 'true'"
-    runs-on: macos-26
-    # macOS bills at 10x; a cold resolution takes a few minutes.
+    # KSKILL_RUNNER_MACOS: a self-hosted Mac's label (docs/free-plan.md). This job signs nothing, so it may leave
+    # GitHub; the iOS delivery never does. macOS bills at 10x; a cold resolution takes a few minutes.
+    runs-on: ${{ vars.KSKILL_RUNNER_MACOS || 'macos-26' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -435,6 +436,8 @@ jobs:
         with:
           persist-credentials: false
 
+      # DEVELOPER_DIR for this job's steps, not `sudo xcode-select`: a self-hosted Mac keeps its own selection and
+      # needs no sudo.
       - name: Select Xcode
         env:
           XCODE_VERSION: ${{ inputs.xcode || needs.ios-plan.outputs.xcode }}
@@ -442,11 +445,12 @@ jobs:
           if [ -n "$XCODE_VERSION" ]; then
             XCODE_APP="/Applications/Xcode_${XCODE_VERSION}.app"
             if [ ! -d "$XCODE_APP" ]; then
-              echo "::error::$XCODE_APP is not on this runner image. Available:"
-              ls -d /Applications/Xcode_*.app 2>/dev/null || true
+              echo "::error::$XCODE_APP is not on this runner. Available:"
+              ls -d /Applications/Xcode*.app 2>/dev/null || true
               exit 1
             fi
-            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+            export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           else
             echo "::notice::workflows.cd.ios.xcode is not set: resolving with the image's default Xcode."
           fi
