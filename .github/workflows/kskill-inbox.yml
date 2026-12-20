@@ -479,7 +479,7 @@ jobs:
         with:
           flutter-version: ${{ steps.flutter.outputs.version }}
           channel: ${{ steps.flutter.outputs.channel }}
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       # Not --enforce-lockfile: the SDK's own dependencies may move pubspec.lock, which the PR then carries.
       - name: Resolve, analyze and test
@@ -1546,7 +1546,7 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ needs.refresh-flutter-plan.outputs.new }}
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Confirm the Flutter version
         run: |

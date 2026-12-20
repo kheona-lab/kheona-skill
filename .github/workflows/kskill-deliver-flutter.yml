@@ -340,7 +340,7 @@ jobs:
         with:
           flutter-version-file: .fvmrc
           channel: stable
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Set up Java
         if: ${{ !inputs.dry_run }}
@@ -590,7 +590,7 @@ jobs:
         with:
           flutter-version-file: .fvmrc
           channel: stable
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Install fastlane
         if: ${{ !inputs.dry_run }}

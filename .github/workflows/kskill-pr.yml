@@ -93,6 +93,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read            # earlier iOS packages results (kskill-ios-plan.sh lists the caches)
     outputs:
       stack: ${{ steps.stack.outputs.stack }}
       ios: ${{ steps.ios.outputs.run }}

@@ -60,7 +60,9 @@ flutter build ios --config-only --release --no-codesign \
 ```
 **Pass:** one tracked pin file, the resolution exits 0 and leaves it unchanged. `kskill-ci-flutter.yml` runs
 both: the pin-file check in `Verify`, the resolution in `iOS packages` (macOS, the delivery's Xcode) on every
-pull request that changes `pubspec.yaml`, `pubspec.lock` or `ios/` (`workflows.ci.iosPackages: false` turns it off).
+pull request that changes `pubspec.yaml`, `pubspec.lock` or `ios/` (`workflows.ci.iosPackages: false` turns it off),
+once per set of iOS inputs: a green run saves an empty cache entry under their key (`kskill-ios-key.sh`), and later
+pushes with the same inputs skip the macOS job.
 
 **Why the ban:** CocoaPods resolves at build time against a remote spec repo, so a build is not
 reproducible from the checkout alone. It is a second package manager — its own Ruby toolchain, its own

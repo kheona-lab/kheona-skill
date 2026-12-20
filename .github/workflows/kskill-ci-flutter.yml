@@ -214,13 +214,16 @@ jobs:
         if: steps.reuse.outputs.reused != 'true'
         run: bash "$KSKILL_HOME/.github/scripts/kskill-flutter-version.sh" | tee -a "$GITHUB_OUTPUT"
 
+      # Cached on GitHub-hosted runners only. A self-hosted runner keeps the SDK ($RUNNER_TOOL_CACHE) and the pub cache
+      # on its disk between jobs, and flutter-action reuses an SDK already there: the cache would only add a 1.6 GB
+      # restore and save per job, past the repository's 10 GB cache limit, evicting the other caches.
       - name: Set up Flutter
         if: steps.reuse.outputs.reused != 'true'
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ steps.flutter.outputs.version }}
           channel: ${{ steps.flutter.outputs.channel }}
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Confirm the Flutter version
         if: steps.reuse.outputs.reused != 'true'
@@ -387,6 +390,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read            # earlier iOS packages results (kskill-ios-plan.sh lists the caches)
     outputs:
       run: ${{ steps.plan.outputs.run }}
       xcode: ${{ steps.plan.outputs.xcode }}
@@ -457,7 +461,7 @@ jobs:
         with:
           flutter-version: ${{ steps.flutter.outputs.version }}
           channel: ${{ steps.flutter.outputs.channel }}
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       # Private submodules (a library or an SDK of this owner, a `path:` dependency): the broker's shared read-only
       # token, as the Node CI clones its library (.github/actions/kskill-submodules).
@@ -494,4 +498,22 @@ jobs:
             exit 1
           fi
           echo "The committed Swift package pins match the dependencies."
+
+      # Remembers that these iOS inputs resolved green (kskill-ios-key.sh): the next push of this PR, or another PR
+      # with the same inputs, skips this job (kskill-ios-plan.sh). An empty file under the key; a failure to save
+      # only means the next push runs the job again.
+      - name: Remember this result
+        id: ios-key
+        continue-on-error: true
+        run: |
+          echo "key=$(bash "$KSKILL_HOME/.github/scripts/kskill-ios-key.sh")" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/kskill-ios-ok" && : > "$RUNNER_TEMP/kskill-ios-ok/ok"
+
+      - name: Save the result
+        if: steps.ios-key.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/kskill-ios-ok
+          key: ${{ steps.ios-key.outputs.key }}
 

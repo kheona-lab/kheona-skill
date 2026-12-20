@@ -166,7 +166,7 @@ jobs:
         with:
           flutter-version: ${{ steps.flutter.outputs.version }}
           channel: ${{ steps.flutter.outputs.channel }}
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Confirm the Flutter version
         env:
