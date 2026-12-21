@@ -279,7 +279,7 @@ jobs:
 
       - name: Adapt the project to the release with Claude Code
         if: steps.claude.outputs.available == 'true'
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The action refuses a run a bot started unless listed: lib's release notice is sent by the App (lib's Kheona Skill · Release).
@@ -475,7 +475,7 @@ jobs:
 
       - name: Set up Flutter
         if: steps.release.outputs.current != 'true'
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ steps.flutter.outputs.version }}
           channel: ${{ steps.flutter.outputs.channel }}
@@ -907,7 +907,7 @@ jobs:
         id: triage
         if: steps.claude.outputs.ok == 'true'
         continue-on-error: true   # the outcome step reports a failed triage; the collected list is kept either way
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The action refuses a run a bot started unless listed: the Kheona doctor dispatches this run as the App.
@@ -1542,7 +1542,7 @@ jobs:
           git diff --stat
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version: ${{ needs.refresh-flutter-plan.outputs.new }}
