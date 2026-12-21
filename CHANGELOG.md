@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.24.1](https://github.com/kheona-lab/kheona-skill/compare/v2.24.0...v2.24.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **renovate:** restore the cache per run and remove it as root, for persistent runners ([#174](https://github.com/kheona-lab/kheona-skill/issues/174)) ([309b33e](https://github.com/kheona-lab/kheona-skill/commit/309b33ec06454fbb7866ac580e12f69b19369774))
+
 ## [2.24.0](https://github.com/kheona-lab/kheona-skill/compare/v2.23.0...v2.24.0) (2026-12-20)
 
 
