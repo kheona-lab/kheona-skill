@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.25.0](https://github.com/kheona-lab/kheona-skill/compare/v2.24.2...v2.25.0) (2026-12-22)
+
+
+### Features
+
+* Oxlint is the default TypeScript linter, ESLint still accepted ([#179](https://github.com/kheona-lab/kheona-skill/issues/179)) ([0630299](https://github.com/kheona-lab/kheona-skill/commit/06302994882c5fbe5829a9fc61d856a28075aed1))
+
 ## [2.24.2](https://github.com/kheona-lab/kheona-skill/compare/v2.24.1...v2.24.2) (2026-12-22)
 
 
