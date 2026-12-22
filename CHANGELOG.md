@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.24.2](https://github.com/kheona-lab/kheona-skill/compare/v2.24.1...v2.24.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#176](https://github.com/kheona-lab/kheona-skill/issues/176)) ([c6dec28](https://github.com/kheona-lab/kheona-skill/commit/c6dec28c97f854439fea4225876e8aea116c1523))
+* **inbox:** keep git's global configuration, tokens included, to the job ([#178](https://github.com/kheona-lab/kheona-skill/issues/178)) ([e630eb1](https://github.com/kheona-lab/kheona-skill/commit/e630eb1dc0c5a293fadb9a4b84b2cf14ba1010c0))
+
 ## [2.24.1](https://github.com/kheona-lab/kheona-skill/compare/v2.24.0...v2.24.1) (2026-12-21)
 
 
