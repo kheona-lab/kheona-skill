@@ -5,6 +5,7 @@
   "license": "MPL-2.0",
   "type": "module",
   "exports": {
+    "./oxlint": "./.github/config/kskill-oxlint.json",
     "./prettier": "./.github/config/kskill-prettier.mjs",
     "./knip": "./.github/config/kskill-knip.mjs",
     "./stryker": "./.github/config/kskill-stryker.mjs",

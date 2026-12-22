@@ -51,7 +51,7 @@ dashboard rule someone set once. Verify the live site reflects the most recent r
 ```bash
 npx html-validate "**/*.html"
 npx stylelint "css/**/*.css"
-npx eslint js/                                       # even without a bundler
+npx oxlint js/ --max-warnings=0                      # even without a bundler
 grep -rn "http://" --include="*.html" --include="*.js" . | grep -v localhost
 grep -rniE "TODO|FIXME|lorem ipsum" --include="*.html" .
 git status --short                                   # K3.8

@@ -1,0 +1,15 @@
+{
+  "plugins": ["typescript", "import", "unicorn", "oxc"],
+  "categories": { "correctness": "error" },
+  "options": { "typeAware": true },
+  "rules": {
+    "typescript/await-thenable": "error",
+    "typescript/ban-ts-comment": ["error", { "minimumDescriptionLength": 10 }],
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-unnecessary-condition": "error",
+    "typescript/restrict-plus-operands": ["error", { "allowNumberAndString": false }],
+    "typescript/strict-boolean-expressions": ["error", { "allowNullableString": true, "allowNumber": false }],
+    "typescript/switch-exhaustiveness-check": "error"
+  }
+}

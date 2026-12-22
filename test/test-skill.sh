@@ -94,5 +94,21 @@ check "fast: flutter, a build define outside lib/core/config" "$(in_repo fast "$
 cp "$T/r/lib/features/a.dart" "$T/r/lib/core/config/app_config.dart"
 check "fast: ... inside it, nothing" "$(in_repo fast "$T/r/lib/core/config/app_config.dart")" '.' absent
 
+# gate: the linter is the one configured. A stand-in for npx says what it was asked to run, and fails for a linter.
+mkdir -p "$T/bin"; printf '#!/usr/bin/env bash\necho "ran $*"; [ "$2" = tsc ]\n' > "$T/bin/npx"; chmod +x "$T/bin/npx"
+gate() { (cd "$T/r" && PATH="$T/bin:$PATH" bash "$ENFORCE" gate 2>&1); }
+newrepo; echo '{"name":"x"}' > "$T/r/package.json"
+check "gate: node, no linter configured" "$(gate)" 'K3\.1 .*no linter is configured'
+echo '{}' > "$T/r/.oxlintrc.json"; out=$(gate)
+check "gate: .oxlintrc.json, oxlint runs" "$out" 'ran --no-install oxlint \. --max-warnings=0'
+check "gate: ... and eslint does not" "$out" 'eslint' absent
+echo 'export default [];' > "$T/r/eslint.config.mjs"; out=$(gate)
+check "gate: both configured, oxlint runs" "$out" 'ran --no-install oxlint'
+check "gate: ... and eslint too" "$out" 'ran --no-install eslint \. --max-warnings=0'
+rm "$T/r/.oxlintrc.json"; out=$(gate)
+check "gate: eslint alone still runs" "$out" 'ran --no-install eslint'
+check "gate: ... without oxlint" "$out" 'oxlint' absent
+check "the shared Oxlint rules are JSON, type-aware" "$(jq -r '.options.typeAware' "$HERE/.github/config/kskill-oxlint.json")" '^true$'
+
 echo "$pass passed, $failn failed"
 [ "$failn" = 0 ]

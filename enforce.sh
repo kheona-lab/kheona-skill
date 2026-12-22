@@ -237,6 +237,9 @@ tier_fast() {
   esac
 }
 
+# any_file <path>... — true when one of them exists; a glob that matches nothing is not a file.
+any_file() { local f; for f in "$@"; do [ -f "$f" ] && return 0; done; return 1; }
+
 # ---- tier: gate (blocking; format + lint + typecheck) ----------------------
 tier_gate() {
   # K3.3/K3.6 — a UI repo that never declared its design system runs no design-system
@@ -255,7 +258,14 @@ tier_gate() {
       ;;
     node)
       [ -f tsconfig.json ] && { run npx --no-install tsc --noEmit || fail "K3.2 — tsc --noEmit failed:"$'\n'"$(tail -20 "$OUT")"; }
-      run npx --no-install eslint . --max-warnings=0 || fail "K3.1 — eslint is not clean:"$'\n'"$(tail -20 "$OUT")"
+      # The linter the repository is configured for: Oxlint (the default), ESLint, or both during a move.
+      local linters=() linter
+      any_file .oxlintrc.json .oxlintrc.jsonc oxlint.config.ts && linters+=(oxlint)
+      any_file eslint.config.* .eslintrc* && linters+=(eslint)
+      [ ${#linters[@]} -gt 0 ] || fail "K3.1 — no linter is configured. Add .oxlintrc.json extending kheona-skill's shared rules; see the kheona skill's stacks/node-ts.md."
+      for linter in ${linters[@]+"${linters[@]}"}; do
+        run npx --no-install "$linter" . --max-warnings=0 || fail "K3.1 — $linter is not clean:"$'\n'"$(tail -20 "$OUT")"
+      done
       ;;
     python)
       run pipenv run black --check . || fail "K3.1 — black would reformat. Run: pipenv run black ."
