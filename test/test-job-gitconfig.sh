@@ -15,13 +15,14 @@ unset GIT_CONFIG_GLOBAL
 mkdir -p "$T/home" "$T/tmp"
 printf '[credential "https://github.com"]\n\thelper = /gone/helper\n' > "$T/home/.gitconfig"
 before=$(cat "$T/home/.gitconfig")
+# shellcheck disable=SC1090 # the file the script just wrote
 job() { # job <env file> <command>: a later step of the job, with what the script exported
   (export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1; set -a; . "$1"; set +a; cd "$T" && eval "$2")
 }
 RUNNER_TEMP="$T/tmp" GITHUB_ENV="$T/env1" bash "$SCRIPT"; is "exit 0" "$?" 0
 job "$T/env1" 'git config --global url."https://x-access-token:tok@github.com/o/r".insteadOf https://github.com/o/r'
 is "a later step reads what the job wrote" "$(job "$T/env1" 'git config --global --get-regexp insteadof')" "url.https://x-access-token:tok@github.com/o/r.insteadof https://github.com/o/r"
-is "~/.gitconfig is untouched" "$(cat "$T/home/.gitconfig")" "$before"
+is "the home .gitconfig is untouched" "$(cat "$T/home/.gitconfig")" "$before"
 is "an earlier job's leftovers are not read" "$(job "$T/env1" 'git config --get-all credential.https://github.com.helper')" ""
 RUNNER_TEMP="$T/tmp" GITHUB_ENV="$T/env2" bash "$SCRIPT"
 is "the next job starts empty" "$(job "$T/env2" 'git config --global --list')" ""
