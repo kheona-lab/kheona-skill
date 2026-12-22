@@ -122,6 +122,10 @@ jobs:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
 
+      # The tokens below go to a git configuration of this job, never to the ~/.gitconfig a self-hosted runner keeps.
+      - name: Keep git's configuration to this job
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-job-gitconfig.sh"
+
       - name: Require the App secrets
         env:
           BROKER: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
@@ -178,7 +182,7 @@ jobs:
             fail "no submodules/keel or submodules/lib in .gitmodules: this job bumps that submodule."
           echo "LIB_PATH=$lib_path" >> "$GITHUB_ENV"
 
-      # Each token stays in this runner's global git config, for its own URL: this repository's (the push) and the
+      # Each token stays in this job's global git config, for its own URL: this repository's (the push) and the
       # lib's (read-only). .gitmodules is never rewritten, so no tracked file can carry one.
       - name: Check out the submodules
         env:
@@ -604,6 +608,10 @@ jobs:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
 
+      # The tokens below go to a git configuration of this job, never to the ~/.gitconfig a self-hosted runner keeps.
+      - name: Keep git's configuration to this job
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-job-gitconfig.sh"
+
       - name: Require the App secrets
         env:
           BROKER: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
@@ -652,7 +660,7 @@ jobs:
           APP_TOKEN: ${{ steps.app.outputs.token }}
           parent: ${{ steps.parent.outputs.full }}
         run: |
-          # Each token through the environment, into this runner's git config only: the fork's for the push, the
+          # Each token through the environment, into this job's git config only: the fork's for the push, the
           # parent's for the fetch.
           git config --global url."https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}".insteadOf "https://github.com/${GITHUB_REPOSITORY}"
           parent_branch="$(GH_TOKEN=$UPSTREAM_TOKEN gh api "repos/$parent" --jq '.default_branch')"

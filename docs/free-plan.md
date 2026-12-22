@@ -15,6 +15,7 @@ GitHub bills no minutes for a self-hosted runner. Past the free plan's included 
 - What stays on GitHub: ARM image builds (built natively on GitHub's ARM runners, never emulated) and macOS jobs (the iOS check can move to a Mac of yours: below). Those draw on the plan's included minutes first.
 - The runner needs what GitHub's ubuntu image gives these jobs directly: git, jq, gh, Node, kubectl, the AWS CLI, shellcheck, git-crypt, Python 3 and Docker with buildx; the rest is installed by the jobs themselves.
 - A self-hosted runner keeps what one job leaves for the next. Register it only for private repositories of one organisation, and never let a public repository use it.
+- The shared workflows keep their git configuration, tokens included, in a file of the job (`RUNNER_TEMP`), never in the runner's `~/.gitconfig`. Two runner services on one machine still need a home directory each: a repository's own jobs may write there.
 - When it is offline, jobs wait in the queue (GitHub cancels them after 24 hours).
 - The Flutter SDK is not cached there: the runner keeps it on its disk (the tool cache, `RUNNER_TOOL_CACHE`) with the pub cache, and the setup reuses it. Each Flutter version stays there until removed: prune old ones with the disk.
 
