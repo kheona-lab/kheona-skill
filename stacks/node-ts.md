@@ -156,7 +156,7 @@ returns a hardcoded string, is a FAIL.
 ## K3 — Code health
 
 **The tools' shared configuration lives in this repository** (`.github/config/kskill-*`, exported by its
-`package.json` as `kheona-skill/prettier`, `/knip`, `/stryker`, `/dependency-cruiser`). A Node repository takes it as a
+`package.json` as `kheona-skill/oxlint`, `/prettier`, `/knip`, `/stryker`, `/dependency-cruiser`). A Node repository takes it as a
 git dependency at the version tag its callers use, nothing copied and no registry:
 
 - `package.json`: `"devDependencies": { "kheona-skill": "github:owner/kheona-skill#vX.Y.Z" }`. Renovate's kheona-skill
@@ -179,6 +179,7 @@ The shared Prettier options: single quotes, `printWidth: 200`, double quotes in 
 
 | Check (`workflows.ci.skip` key) | Shared config | The repository's own file |
 |---|---|---|
+| lint | `kheona-skill/oxlint` | `.oxlintrc.json`: `{ "extends": ["./node_modules/kheona-skill/.github/config/kskill-oxlint.json"] }`, plus its own `plugins` (`react`, `jsx-a11y`, `nextjs`) and `ignorePatterns`; script `oxlint --max-warnings=0` |
 | format | `kheona-skill/prettier` | `prettier.config.mjs`: `import base from 'kheona-skill/prettier'; export default { ...base };`; no `.prettierrc` or `prettier` key beside it; `.prettierignore` lists `*.md` and the callers (`.github/workflows/kskill-*.yml`) |
 | deadCode | `kheona-skill/knip` | `knip.config.mjs`: `{ ...base, entry, project }`; script `knip --config knip.config.mjs` |
 | importGraph | `kheona-skill/dependency-cruiser` | `.dependency-cruiser.cjs`: `{ extends: './node_modules/kheona-skill/.github/config/kskill-dependency-cruiser.cjs', forbidden: [its layering rules] }` |
@@ -188,11 +189,11 @@ An override in the repository's own file says why in a comment.
 
 ```bash
 npx tsc --noEmit                                   # K3.2, must be clean
-npx eslint . --max-warnings=0                      # K3.1
+npx oxlint --max-warnings=0                        # K3.1 (npx eslint . --max-warnings=0 where the repository keeps ESLint)
 npx prettier --check .
 grep -n '"kheona-skill"' package.json            # K3: the shared configs at the callers' tag (github:owner/kheona-skill#vX.Y.Z)
 grep -n 'allow-git' .npmrc                         # npm 12 refuses git dependencies without it
-grep -rn "@ts-ignore\|@ts-expect-error\|eslint-disable" src/ | grep -v "// why:"   # K3.2 suppressions
+grep -rn "@ts-ignore\|@ts-expect-error\|eslint-disable\|oxlint-disable" src/ | grep -v "// why:"   # K3.2 suppressions
 grep -rn "any" src/ --include="*.ts" | grep -vE "^\s*//" | head -30
 npx knip                                            # K3.7 unused deps, files and exports (replaces depcheck + ts-prune)
 # A repo whose tests import ../dist/ needs a knip.json mapping dist → src, or every test-only use
@@ -205,27 +206,36 @@ git status --short                                  # K3.8
 Add `noUncheckedIndexedAccess: true`: an index into an array or record can miss, and the type should
 say so. It is the cheapest of the extra flags and the one that finds real bugs.
 
-**K3.1 — the type-aware rules.** `tseslint.configs.recommendedTypeChecked` (with
-`parserOptions.projectService: true`) at minimum, plus these, each of which maps to a defect class seen
-in production:
+**K3.1 — Oxlint is the default linter.** A new TypeScript repository starts on it, and one on TypeScript 7 needs it:
+typescript-eslint relies on a compiler API TypeScript 7 does not have. Two exact pins: `oxlint` and
+`oxlint-tsgolint`, which runs the type-aware rules (without it, Oxlint stops with an error).
+
+ESLint stays accepted where a repository needs a plugin Oxlint has no equivalent for: its `CLAUDE.md` names the plugin. Every
+existing ESLint repository keeps passing until it moves. `enforce.sh gate` runs the linter whose configuration file is there, and both
+when both are. To move: `npx @oxlint/migrate <eslint config> --type-aware` converts the rules; then compare the findings of the two on
+the same commit before removing ESLint.
+
+**K3.1 — the type-aware rules.** The shared Oxlint configuration turns these on, each of which maps to a defect class
+seen in production. Under ESLint, the same ones as `@typescript-eslint/…`, over `tseslint.configs.recommendedTypeChecked`
+with `parserOptions.projectService: true`:
 
 | Rule | Catches |
 |---|---|
-| `@typescript-eslint/no-floating-promises` | a rejection nobody awaits — silent loss, or a dead process |
-| `@typescript-eslint/no-misused-promises` | an async function where a sync callback is expected (`forEach`, an express handler without a wrapper) |
-| `@typescript-eslint/restrict-plus-operands` | `+` concatenating where a sum was meant — and money summed with `+` at all |
-| `@typescript-eslint/strict-boolean-expressions` | `if (blockNumber)` reading 0 as absent, `if (count)`, a `NaN` guard that never fires. Use `{ allowNullableString: true }` — `if (name)` meaning "present and non-empty" is nearly always the intent; numbers, `any` and objects are where truthiness is wrong |
-| `@typescript-eslint/switch-exhaustiveness-check` | a new enum member no `switch` handles |
-| `@typescript-eslint/no-unnecessary-condition` | a guard the types say can never fire — either the guard or the type is wrong |
+| `typescript/no-floating-promises` | a rejection nobody awaits — silent loss, or a dead process |
+| `typescript/no-misused-promises` | an async function where a sync callback is expected (`forEach`, an express handler without a wrapper) |
+| `typescript/restrict-plus-operands` | `+` concatenating where a sum was meant — and money summed with `+` at all. Use `{ allowNumberAndString: false }`: by default a number plus a text passes |
+| `typescript/strict-boolean-expressions` | `if (blockNumber)` reading 0 as absent, `if (count)`, a `NaN` guard that never fires. Use `{ allowNullableString: true, allowNumber: false }` (numbers pass by default) — `if (name)` meaning "present and non-empty" is nearly always the intent; numbers, `any` and objects are where truthiness is wrong |
+| `typescript/switch-exhaustiveness-check` | a new enum member no `switch` handles |
+| `typescript/no-unnecessary-condition` | a guard the types say can never fire — either the guard or the type is wrong |
 
 ```bash
-npx eslint . --max-warnings=0 --rule '{"@typescript-eslint/no-floating-promises":"error"}' -f json \
-  | jq '[.[].messages[]] | length'          # count before turning a rule on; ratchet with per-dir overrides
+npx oxlint -A all -D typescript/no-floating-promises -f json \
+  | jq '.diagnostics | length'              # count before turning a rule on; ratchet with per-dir overrides
 ```
 A repo with thousands of findings turns the rule on as `error` in the directories that move money or
 handle vendor data first, and widens the glob — never a repo-wide `warn` that nobody reads.
 
-Scope the type-aware block to the files `tsconfig.json` actually compiles (`files: ["src/**/*.ts"]`);
+Under ESLint, scope the type-aware block to the files `tsconfig.json` actually compiles (`files: ["src/**/*.ts"]`);
 a test directory outside the program makes `projectService` error on every file in it.
 
 **`await-thenable` finds test fakes that drifted.** Removing an `await` on a synchronous method breaks
@@ -298,7 +308,7 @@ grep -rnE "<(button|input|select|textarea|dialog)\b" src/ --include="*.tsx" \
 The last one is the analogue of Flutter's raw-`ElevatedButton` check and catches the same failure: a
 screen that needed a button five minutes ago and wrote `<button className="...">`. The arbitrary-value
 check is the Tailwind-specific one — `bg-[#1a1a1a]` is a literal colour wearing a utility class, and
-nothing in a stock Tailwind or ESLint setup flags it.
+nothing in a stock Tailwind, Oxlint or ESLint setup flags it.
 
 ## K4 — Tests and coverage
 
