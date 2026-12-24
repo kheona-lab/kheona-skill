@@ -124,6 +124,11 @@ out=$(hook "git commit -m x"); check "gate: a commit in a repository without a s
 for c in "cd $T/r && git commit -m x" "cd ../r; git commit -m x" "git -C $T/r commit -m x" "cd \"$T/r\" && git commit -m x"; do
   out=$(hook "$c"); is_context "$out" && ok "gate: from another folder, ${c//$T/T}" || bad "gate: from another folder, ${c//$T/T}" "$out"
 done
+# Claude Code runs the hook without its `if` when it cannot split the command: one that commits nothing costs nothing.
+for c in "cd $T/r && gh run list" "cd $T/r && curl -s https://example.com | tail -5" "cd $T/r && git log --oneline" "cd $T/r && git push"; do
+  check "gate: not a commit, silent: ${c#*&& }" "$(hook "$c")" '.' absent
+done
+out=$(hook "cd $T/r && git -c user.name=x commit -m x"); is_context "$out" && ok "gate: git with options before commit" || bad "gate: git with options before commit" "$out"
 mkdir -p "$T/r/src"; printf 'console.log("token", token);\n' > "$T/r/src/a.ts"
 out=$(cd "$T/other" && bash "$ENFORCE" fast "$T/r/src/a.ts" </dev/null 2>&1)
 check "fast: a file of another repository than the session's" "$out" 'K5\.2'

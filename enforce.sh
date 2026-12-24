@@ -44,6 +44,9 @@ case "$TIER" in
   gate|full)
     INPUT=""; [ -t 0 ] || IFS= read -r -d '' -t 2 INPUT || true
     if [ -n "$INPUT" ] && jq -e '.tool_input.command' >/dev/null 2>&1 <<<"$INPUT"; then
+      # Claude Code runs a hook without its `if` when it cannot split the command: leave what is not a commit or a push.
+      if [ "$TIER" = gate ]; then VERB=commit; else VERB=push; fi
+      jq -r '.tool_input.command' <<<"$INPUT" | grep -qE "(^|[^[:alnum:]_./-])git( +[^;&|]*)? +$VERB([^[:alnum:]_-]|\$)" || exit 0
       cd_repo "$(jq -r '.cwd // empty' <<<"$INPUT")"
       while IFS= read -r d; do
         d="${d#cd }"; d="${d#-C }"; d="${d#"${d%%[! ]*}"}"; d="${d//[\"\']/}"
