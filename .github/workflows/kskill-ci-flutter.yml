@@ -31,7 +31,7 @@
 #                               A command or {"run": "<command>", "paths": ["web/*", "pubspec.lock"]}: with `paths`,
 #                               a pull request runs it only when it changes a file matching one of them (bash
 #                               patterns, `*` crossing `/`); any other run, 300+ changed files or an API error run it.
-#   testConcurrency   integer   default: the runner's CPU count. `flutter test --concurrency`: package:test would
+#   testConcurrency   integer   default: the runner's CPU count. The number of test bundles (kskill-flutter-test.mjs) and `flutter test --concurrency`: package:test would
 #                               otherwise run half as many test files at once (one, on a 2-CPU runner).
 #   coverageReport    boolean   default: false. `flutter test --coverage` and the coverage-lcov artifact (the per-file
 #                               list of what no test imports). Off by default: it nearly doubles the suite's time.
@@ -314,13 +314,17 @@ jobs:
         if: steps.reuse.outputs.reused != 'true'
         env:
           PHASE: ${{ steps.phase.outputs.phase }}
+          EVENT_NAME: ${{ github.event_name }}
           JOBS: ${{ steps.config.outputs.test_concurrency }}
           COVERAGE: ${{ steps.config.outputs.coverage }}
         run: |
           if [ ! -d test ] && [ "$PHASE" = bootstrap ]; then
             echo "::notice::No test/ directory yet: accepted in the bootstrap phase."; exit 0
           fi
-          if [ "$COVERAGE" = true ]; then flutter test --coverage --concurrency="$JOBS"; else flutter test --concurrency="$JOBS"; fi
+          # In bundles, six times faster (kskill-flutter-test.mjs); file by file when started by hand, and for coverage.
+          args=(); [ "$EVENT_NAME" != workflow_dispatch ] && [ "$COVERAGE" != true ] || args+=(--separate)
+          [ "$COVERAGE" != true ] || args+=(-- --coverage)
+          node "$KSKILL_HOME/.github/scripts/kskill-flutter-test.mjs" "$JOBS" "${args[@]}"
 
       # On a PR the scan runs only when the PR changes a pubspec.lock or an osv-scanner.toml: an advisory against
       # unchanged lockfiles is the weekly `security-scan` job's news, not this PR's. The PR's files come from the
