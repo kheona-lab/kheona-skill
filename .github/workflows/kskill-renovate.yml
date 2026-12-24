@@ -187,10 +187,14 @@ jobs:
       # writes stays owned by that user, which the runner's own user can neither change nor delete: on a persistent
       # self-hosted runner a directory left by an earlier job broke the restore and this chmod (2.24.0). The cache is
       # restored into a directory of this run, and the last step removes it through Docker, as root.
+      # Renovate's base directory (/tmp/renovate: its clones, the cache inside it) is a directory of this run too: mounted
+      # over the host's /tmp, the cache's mount point made Docker create the host's /tmp/renovate as root, where
+      # Renovate's user could not create its repos directory (EACCES, every owner, on a persistent runner).
       - name: Open the cache to Renovate's container
-        run: mkdir -p "$CACHE" && chmod -R a+rwX "$CACHE"
+        run: mkdir -p "$CACHE" "$BASE" && chmod -R a+rwX "$CACHE" "$BASE"
         env:
           CACHE: ${{ runner.temp }}/renovate-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          BASE: ${{ runner.temp }}/renovate-base-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Run Renovate
         uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
@@ -202,7 +206,7 @@ jobs:
           token: ${{ steps.owner.outputs.token }}
           configurationFile: ${{ runner.temp }}/renovate/renovate-${{ matrix.owner }}.json
           renovate-version: ${{ env.RENOVATE_VERSION }}
-          docker-volumes: /tmp:/tmp;${{ runner.temp }}/renovate-cache-${{ github.run_id }}-${{ github.run_attempt }}:/tmp/renovate/cache
+          docker-volumes: /tmp:/tmp;${{ runner.temp }}/renovate-base-${{ github.run_id }}-${{ github.run_attempt }}:/tmp/renovate;${{ runner.temp }}/renovate-cache-${{ github.run_id }}-${{ github.run_attempt }}:/tmp/renovate/cache
           additional-env-list: |
             GIT_CONFIG_COUNT
             GIT_CONFIG_KEY_0
@@ -220,9 +224,9 @@ jobs:
 
       # Files of Renovate's user: removed as root through Docker (no sudo needed), with the image Renovate just ran.
       # Also clears the directories earlier versions left behind (renovate-cache, before 2.24.1).
-      - name: Remove Renovate's cache from the runner
+      - name: Remove Renovate's cache and base directory from the runner
         if: ${{ always() }}
         continue-on-error: true
         run: |
           docker run --rm --user 0 --entrypoint sh -v "$RUNNER_TEMP:/t" "ghcr.io/renovatebot/renovate:$RENOVATE_VERSION" \
-            -c 'rm -rf /t/renovate-cache /t/renovate-cache-*'
+            -c 'rm -rf /t/renovate-cache /t/renovate-cache-* /t/renovate-base-*'
