@@ -38,7 +38,7 @@
 #   libPath         string  "submodules/keel", else "submodules/lib": the lib submodule, installed and built first when .gitmodules has it.
 #   runOnPush       boolean true             retired, accepted and ignored: there is no standalone push run left
 #                                            (kskill-main.yml calls this gate once per push).
-#   timeoutMinutes  integer 30               timeout of "Check, build and test".
+#   timeoutMinutes  integer 30               timeout of each command (install, build, checks, tests).
 #   coveragePath    string  "coverage/"      the raw coverage report uploaded as the `coverage` artifact.
 #   privatePackages boolean false            package.json names private GitHub repositories: `npm ci` reads them with the
 #                                            broker's shared read-only token (kskill-npm-ci.sh). They commit their build.
@@ -47,7 +47,7 @@
 #                                            its rust-toolchain.toml pins. Builds and signs nothing to hand out.
 # Once per tree (kskill-tested-tree.sh): a push to the default branch (kskill-main.yml's call) or of a version tag on it
 # whose tree a green `Kheona Skill · PR` run tested, and release-please's version-only release PR (its base's tree),
-# run only their first job; a dispatch always runs in full.
+# stop after the configuration; a dispatch always runs in full.
 # .kheona.json `phase` (kskill-phase.sh): "bootstrap" runs the tests that exist (no `test` script: none yet, not
 # a failure) and reports the coverage threshold without failing on it; "established" (the default) gates both. A run
 # on a version tag (the production deploy's gate) fails while the repository is in bootstrap.
@@ -85,49 +85,22 @@ env:
   KSKILL_LIB_REPO: ${{ vars.KSKILL_LIB_REPO }}
 
 jobs:
-  setup:
-    name: Read the configuration
+  # One job, not two: each job waits for a runner of its own, and the configuration takes seconds. A push whose tree a
+  # green PR run tested (kskill-tested-tree.sh) stops after "Decide what runs".
+  checks:
+    name: Check, build and test
     permissions:
       contents: read
       actions: read
       id-token: write
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
-    timeout-minutes: 5
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    timeout-minutes: 360   # its highest value: `timeoutMinutes` bounds each command below, once it is read
     outputs:
-      # A push whose tree a green PR run tested (kskill-tested-tree.sh): nothing more to run.
-      run: ${{ steps.reuse.outputs.reused != 'true' && steps.config.outputs.run || 'false' }}
-      reused: ${{ steps.reuse.outputs.reused == 'true' }}
-      phase: ${{ steps.phase.outputs.phase }}
-      timeout: ${{ steps.config.outputs.timeout }}
-      node_version_file: ${{ steps.config.outputs.node_version_file }}
+      run: ${{ steps.go.outputs.run }}
       submodules: ${{ steps.config.outputs.submodules }}
-      has_lib: ${{ steps.config.outputs.has_lib }}
-      lib_path: ${{ steps.config.outputs.lib_path }}
-      env_json: ${{ steps.config.outputs.env_json }}
-      mongo: ${{ steps.config.outputs.mongo }}
-      coverage_path: ${{ steps.config.outputs.coverage_path }}
-      private_packages: ${{ steps.config.outputs.private_packages }}
       tauri: ${{ steps.config.outputs.tauri }}
       run_tauri: ${{ steps.tauri.outputs.run }}
-      run_build: ${{ steps.config.outputs.run_build }}
-      run_typecheck: ${{ steps.config.outputs.run_typecheck }}
-      run_lint: ${{ steps.config.outputs.run_lint }}
-      run_format: ${{ steps.config.outputs.run_format }}
-      run_importGraph: ${{ steps.config.outputs.run_importGraph }}
-      run_deadCode: ${{ steps.config.outputs.run_deadCode }}
-      run_test: ${{ steps.config.outputs.run_test }}
-      run_coverageCheck: ${{ steps.config.outputs.run_coverageCheck }}
-      run_coverageReport: ${{ steps.config.outputs.run_coverageReport }}
       run_docker: ${{ steps.config.outputs.run_docker }}
-      run_libVersions: ${{ steps.config.outputs.run_libVersions }}
-      script_build: ${{ steps.config.outputs.script_build }}
-      script_typecheck: ${{ steps.config.outputs.script_typecheck }}
-      script_lint: ${{ steps.config.outputs.script_lint }}
-      script_format: ${{ steps.config.outputs.script_format }}
-      script_importGraph: ${{ steps.config.outputs.script_importGraph }}
-      script_deadCode: ${{ steps.config.outputs.script_deadCode }}
-      script_test: ${{ steps.config.outputs.script_test }}
-      script_coverageCheck: ${{ steps.config.outputs.script_coverageCheck }}
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -212,33 +185,20 @@ jobs:
           FOLDER: ${{ steps.config.outputs.tauri }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-tauri-plan.sh" "$FOLDER" | tee -a "$GITHUB_OUTPUT"
 
-  checks:
-    name: Check, build and test
-    needs: setup
-    if: needs.setup.outputs.run == 'true'
-    permissions:
-      contents: read
-      actions: read
-      id-token: write
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
-    timeout-minutes: ${{ fromJSON(needs.setup.outputs.timeout) }}
-    env:
-      LIB_PATH: ${{ needs.setup.outputs.lib_path }}
-    steps:
-      - name: Reach this version's files
-        uses: $/.github/actions/kskill-home
-
-      # persist-credentials: false also keeps checkout's GITHUB_TOKEN header off the submodule clones, which
-      # need the App token.
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Decide what runs
+        id: go
+        env:
+          REUSED: ${{ steps.reuse.outputs.reused }}
+          RUN: ${{ steps.config.outputs.run }}
+          LIB: ${{ steps.config.outputs.lib_path }}
+        run: |
+          if [ "$REUSED" != true ] && [ "$RUN" = true ]; then echo "run=true"; else echo "run=false"; fi | tee -a "$GITHUB_OUTPUT"
+          echo "LIB_PATH=$LIB" >> "$GITHUB_ENV"
 
       # Read-only, the library repository (a private submodule).
       - name: Mint the library token
         id: shared
-        if: needs.setup.outputs.submodules == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.submodules == 'true'
         uses: $/.github/actions/kskill-token
         with:
           broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
@@ -246,21 +206,21 @@ jobs:
           permissions: '{"contents": "read"}'
 
       - name: Check out the submodules
-        if: needs.setup.outputs.submodules == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.submodules == 'true'
         env:
           SUBMODULE_TOKEN: ${{ steps.shared.outputs.token }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-checkout-submodules.sh"
 
       - name: Set the extra environment
-        if: needs.setup.outputs.env_json != '{}'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.env_json != '{}'
         env:
-          ENV_JSON: ${{ needs.setup.outputs.env_json }}
+          ENV_JSON: ${{ steps.config.outputs.env_json }}
         run: jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "$ENV_JSON" >> "$GITHUB_ENV"
 
       # .nvmrc and the Dockerfile's node base image are one version. A bump of the Dockerfile tag that
       # leaves .nvmrc behind fails here instead of splitting CI from the image.
       - name: Check the runtime versions agree
-        if: hashFiles('.nvmrc') != '' && hashFiles('Dockerfile') != ''
+        if: steps.go.outputs.run == 'true' && hashFiles('.nvmrc') != '' && hashFiles('Dockerfile') != ''
         run: |
           version="$(tr -d '[:space:]' < .nvmrc)"
           version="${version#v}"
@@ -273,40 +233,43 @@ jobs:
       # The npm cache keyed on both lockfiles: the lib's install fills it too. Not on a self-hosted runner: ~/.npm stays
       # on its disk, and saving it again after each run cost more than it gave (and filled the 10 GB of cache).
       - name: Set up Node
+        if: steps.go.outputs.run == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ${{ needs.setup.outputs.node_version_file }}
+          node-version-file: ${{ steps.config.outputs.node_version_file }}
           cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
           package-manager-cache: false
           cache-dependency-path: |
             package-lock.json
-            ${{ needs.setup.outputs.lib_path }}/package-lock.json
+            ${{ steps.config.outputs.lib_path }}/package-lock.json
 
       # The tests use a `mongod` from PATH and refuse to download one by default (the lib's testing helper);
       # this runner has none, so mongoDownload opts back into the download. A cache miss only costs time.
       - name: Cache the MongoDB binary
-        if: needs.setup.outputs.mongo == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.mongo == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/mongodb-binaries
-          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json', format('{0}/package-lock.json', needs.setup.outputs.lib_path)) }}
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json', format('{0}/package-lock.json', steps.config.outputs.lib_path)) }}
 
       # The lib is a file: dependency on the submodule. It commits dist/, but building it here means a lib
       # change that does not compile fails the gate instead of shipping a stale dist/.
       - name: Install the lib's dependencies
-        if: needs.setup.outputs.has_lib == 'true'
-        working-directory: ${{ needs.setup.outputs.lib_path }}
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.has_lib == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
+        working-directory: ${{ steps.config.outputs.lib_path }}
         run: npm ci
 
       - name: Build the lib
-        if: needs.setup.outputs.has_lib == 'true'
-        working-directory: ${{ needs.setup.outputs.lib_path }}
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.has_lib == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
+        working-directory: ${{ steps.config.outputs.lib_path }}
         run: npm run build
 
       # Read-only, the repositories the broker shares with this owner (private packages of package.json).
       - name: Mint the packages token
         id: packages
-        if: needs.setup.outputs.private_packages == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.private_packages == 'true'
         uses: $/.github/actions/kskill-token
         with:
           broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
@@ -314,6 +277,8 @@ jobs:
           permissions: '{"contents": "read"}'
 
       - name: Install dependencies
+        if: steps.go.outputs.run == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         env:
           PACKAGES_TOKEN: ${{ steps.packages.outputs.token }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-npm-ci.sh"
@@ -321,66 +286,75 @@ jobs:
       # The lib's MUST rule 1: every package the lib declares is locked at exactly the lib's version. Compares
       # the two lockfiles (the root `npm ci` prunes the lib's node_modules, so installed trees compare nothing).
       - name: Check the dependencies match the lib
-        if: needs.setup.outputs.run_libVersions == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.run_libVersions == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         run: node "$KSKILL_HOME/.github/scripts/kskill-check-lib-versions.mjs" "$LIB_PATH"
 
       - name: Build
-        if: needs.setup.outputs.run_build == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.run_build == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         env:
-          SCRIPT: ${{ needs.setup.outputs.script_build }}
+          SCRIPT: ${{ steps.config.outputs.script_build }}
         run: npm run "$SCRIPT"
 
       - name: Typecheck
-        if: needs.setup.outputs.run_typecheck == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.run_typecheck == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         env:
-          SCRIPT: ${{ needs.setup.outputs.script_typecheck }}
+          SCRIPT: ${{ steps.config.outputs.script_typecheck }}
         run: npm run "$SCRIPT"
 
       - name: Lint
-        if: needs.setup.outputs.run_lint == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.run_lint == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         env:
-          SCRIPT: ${{ needs.setup.outputs.script_lint }}
+          SCRIPT: ${{ steps.config.outputs.script_lint }}
         run: npm run "$SCRIPT"
 
       - name: Check the formatting
-        if: needs.setup.outputs.run_format == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.run_format == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         env:
-          SCRIPT: ${{ needs.setup.outputs.script_format }}
+          SCRIPT: ${{ steps.config.outputs.script_format }}
         run: npm run "$SCRIPT"
 
       # layering and runtime import cycles.
       - name: Check the import graph
-        if: needs.setup.outputs.run_importGraph == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.run_importGraph == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         env:
-          SCRIPT: ${{ needs.setup.outputs.script_importGraph }}
+          SCRIPT: ${{ steps.config.outputs.script_importGraph }}
         run: npm run "$SCRIPT"
 
       # unused dependencies, files and exports.
       - name: Look for dead code
-        if: needs.setup.outputs.run_deadCode == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.run_deadCode == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         env:
-          SCRIPT: ${{ needs.setup.outputs.script_deadCode }}
+          SCRIPT: ${{ steps.config.outputs.script_deadCode }}
         run: npm run "$SCRIPT"
 
       # /the suite under coverage, then the floor. Both are tee'd into one log outside the uploaded
       # report so the summary can quote the numbers. `set -o pipefail` is explicit: without it a failing npm
       # piped into tee would report success.
       - name: Run the tests
-        if: needs.setup.outputs.run_test == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.run_test == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         env:
-          SCRIPT: ${{ needs.setup.outputs.script_test }}
-          MONGOMS_RUNTIME_DOWNLOAD: ${{ needs.setup.outputs.mongo }}
+          SCRIPT: ${{ steps.config.outputs.script_test }}
+          MONGOMS_RUNTIME_DOWNLOAD: ${{ steps.config.outputs.mongo }}
         run: |
           set -o pipefail
           npm run "$SCRIPT" 2>&1 | tee "$RUNNER_TEMP/test-output.log"
 
       # In the bootstrap phase the threshold is reported, not enforced.
       - name: Check the coverage threshold
-        if: needs.setup.outputs.run_coverageCheck == 'true'
+        if: steps.go.outputs.run == 'true' && steps.config.outputs.run_coverageCheck == 'true'
+        timeout-minutes: ${{ fromJSON(steps.config.outputs.timeout || '30') }}
         env:
-          SCRIPT: ${{ needs.setup.outputs.script_coverageCheck }}
-          MONGOMS_RUNTIME_DOWNLOAD: ${{ needs.setup.outputs.mongo }}
-          PHASE: ${{ needs.setup.outputs.phase }}
+          SCRIPT: ${{ steps.config.outputs.script_coverageCheck }}
+          MONGOMS_RUNTIME_DOWNLOAD: ${{ steps.config.outputs.mongo }}
+          PHASE: ${{ steps.phase.outputs.phase }}
         run: |
           set -o pipefail
           if npm run "$SCRIPT" 2>&1 | tee -a "$RUNNER_TEMP/test-output.log"; then exit 0; fi
@@ -390,7 +364,7 @@ jobs:
       # Test counts and the coverage table's header and totals (c8, or node --test's own `ℹ` table). The
       # per-file rows are in the uploaded report.
       - name: Publish the coverage summary
-        if: always() && needs.setup.outputs.run_test == 'true'
+        if: always() && steps.go.outputs.run == 'true' && steps.config.outputs.run_test == 'true'
         run: |
           {
             echo '## Tests and coverage'
@@ -404,26 +378,26 @@ jobs:
       # the raw report on every run, so "what is untested" is answerable without rerunning anything.
       - name: Upload the coverage report
         continue-on-error: true   # a report: an artifact quota reached fails no run
-        if: always() && needs.setup.outputs.run_coverageReport == 'true'
+        if: always() && steps.go.outputs.run == 'true' && steps.config.outputs.run_coverageReport == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
-          path: ${{ needs.setup.outputs.coverage_path }}
+          path: ${{ steps.config.outputs.coverage_path }}
           if-no-files-found: warn
           # 1 day, not the 90-day default: one report per run is storage billed for as long as it is kept.
           retention-days: 1
 
   tauri:
     name: Check the Tauri app
-    needs: setup
-    if: needs.setup.outputs.run == 'true' && needs.setup.outputs.run_tauri == 'true'
+    needs: checks
+    if: needs.checks.outputs.run == 'true' && needs.checks.outputs.run_tauri == 'true'
     permissions:
       contents: read
     runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: ${{ needs.setup.outputs.tauri }}/src-tauri
+        working-directory: ${{ needs.checks.outputs.tauri }}/src-tauri
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -443,8 +417,8 @@ jobs:
         with:
           path: |
             ~/.cargo/registry
-            ${{ needs.setup.outputs.tauri }}/src-tauri/target
-          key: tauri-${{ runner.os }}-${{ hashFiles(format('{0}/src-tauri/Cargo.lock', needs.setup.outputs.tauri), format('{0}/src-tauri/rust-toolchain.toml', needs.setup.outputs.tauri)) }}
+            ${{ needs.checks.outputs.tauri }}/src-tauri/target
+          key: tauri-${{ runner.os }}-${{ hashFiles(format('{0}/src-tauri/Cargo.lock', needs.checks.outputs.tauri), format('{0}/src-tauri/rust-toolchain.toml', needs.checks.outputs.tauri)) }}
 
       - name: Check the formatting
         run: cargo fmt --check
@@ -457,9 +431,9 @@ jobs:
 
   docker:
     name: Build the Docker image
-    needs: setup
+    needs: checks
     if: >-
-      needs.setup.outputs.run == 'true' && needs.setup.outputs.run_docker == 'true' &&
+      needs.checks.outputs.run == 'true' && needs.checks.outputs.run_docker == 'true' &&
       github.event_name != 'pull_request' && toJSON(inputs.image) != 'false'
     permissions:
       contents: read
@@ -480,7 +454,7 @@ jobs:
       # Read-only, the library repository (a private submodule).
       - name: Mint the library token
         id: shared
-        if: needs.setup.outputs.submodules == 'true'
+        if: needs.checks.outputs.submodules == 'true'
         uses: $/.github/actions/kskill-token
         with:
           broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
@@ -488,7 +462,7 @@ jobs:
           permissions: '{"contents": "read"}'
 
       - name: Check out the submodules
-        if: needs.setup.outputs.submodules == 'true'
+        if: needs.checks.outputs.submodules == 'true'
         env:
           SUBMODULE_TOKEN: ${{ steps.shared.outputs.token }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-checkout-submodules.sh"

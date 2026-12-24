@@ -13,7 +13,7 @@
 # deploy (`uses: ./.github/workflows/kskill-ci.yml`, which runs this file where the stack it reads is python, `needs:`); by hand.
 # Once per tree (kskill-tested-tree.sh): a push to the default branch (kskill-main.yml's call) or of a version tag on it
 # whose tree a green `Kheona Skill · PR` run tested, and release-please's version-only release PR (its base's tree),
-# run only their first job; a dispatch always runs in full.
+# stop after the configuration; a dispatch always runs in full.
 # It never pushes, publishes or deploys anything; it only reads. Secrets read: KSKILL_TOKEN_BROKER_URL (the automation App, repository check only).
 # Python version: read from .python-version, Pipfile [requires] or pyproject requires-python (never set here).
 # Tools (ruff, black, pylint, mypy, pip-audit, pytest-cov) come from the repository's locked dev packages,
@@ -64,25 +64,18 @@ env:
   PIPENV_VERSION: '2026.8.0'
 
 jobs:
-  config:
-    name: Read the configuration
+  # One job, not two: each job waits for a runner of its own, and the configuration takes seconds. A push whose tree a
+  # green PR run tested (kskill-tested-tree.sh) stops after it.
+  check:
+    name: Lint, typecheck and test
     permissions:
       contents: read
       actions: read
       id-token: write
     runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
-    timeout-minutes: 5
+    timeout-minutes: 25
     outputs:
-      python: ${{ steps.read.outputs.python }}
-      package: ${{ steps.read.outputs.package }}
-      paths: ${{ steps.read.outputs.paths }}
-      format: ${{ steps.read.outputs.format }}
-      lint: ${{ steps.read.outputs.lint }}
-      typecheck: ${{ steps.read.outputs.typecheck }}
-      audit: ${{ steps.read.outputs.audit }}
-      coverage-floor: ${{ steps.read.outputs.coverage-floor }}
       docker: ${{ steps.read.outputs.docker }}
-      phase: ${{ steps.phase.outputs.phase }}
       reused: ${{ steps.reuse.outputs.reused == 'true' }}
     steps:
       - name: Reach this version's files
@@ -139,6 +132,8 @@ jobs:
 
       - name: Read .kheona.json and the Python version
         id: read
+        env:
+          PHASE: ${{ steps.phase.outputs.phase }}
         run: |
           fail() { echo "::error file=.kheona.json::$1"; exit 1; }
           cfg='{}'
@@ -193,44 +188,31 @@ jobs:
             echo "coverage-floor=$floor"
             echo "docker=$docker"
           } | tee -a "$GITHUB_OUTPUT"
-
-  check:
-    name: Lint, typecheck and test
-    needs: config
-    if: needs.config.outputs.reused != 'true'
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
-    timeout-minutes: 20
-    env:
-      PACKAGE: ${{ needs.config.outputs.package }}
-      PATHS: ${{ needs.config.outputs.paths }}
-      FORMAT: ${{ needs.config.outputs.format }}
-      LINT: ${{ needs.config.outputs.lint }}
-      TYPECHECK: ${{ needs.config.outputs.typecheck }}
-      AUDIT: ${{ needs.config.outputs.audit }}
-      COVERAGE_FLOOR: ${{ needs.config.outputs.coverage-floor }}
-      PHASE: ${{ needs.config.outputs.phase }}
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+          {
+            echo "PACKAGE=$package"; echo "PATHS=$paths"; echo "FORMAT=$format"; echo "LINT=$lint"
+            echo "TYPECHECK=$typecheck"; echo "AUDIT=$audit"; echo "COVERAGE_FLOOR=$floor"; echo "PHASE=$PHASE"
+          } >> "$GITHUB_ENV"
 
       - name: Set up Python
+        if: steps.reuse.outputs.reused != 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ needs.config.outputs.python }}
+          python-version: ${{ steps.read.outputs.python }}
           cache: pipenv
 
       - name: Install Pipenv
+        if: steps.reuse.outputs.reused != 'true'
         run: python -m pip install --disable-pip-version-check "pipenv==$PIPENV_VERSION"
 
       - name: Install dependencies from the lock
+        if: steps.reuse.outputs.reused != 'true'
         id: install
         run: |
           bash "$KSKILL_HOME/.github/scripts/kskill-pipenv-fresh.sh"
           pipenv install --dev --deploy
 
       - name: Check the tools are installed
+        if: steps.reuse.outputs.reused != 'true'
         id: tools
         run: |
           need=()
@@ -306,7 +288,7 @@ jobs:
 
       - name: Upload the coverage report
         continue-on-error: true   # a report: an artifact quota reached fails no run
-        if: always()
+        if: always() && steps.reuse.outputs.reused != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
@@ -322,9 +304,9 @@ jobs:
 
   docker:
     name: Build the Docker image
-    needs: config
+    needs: check
     if: >-
-      needs.config.outputs.docker == 'true' && needs.config.outputs.reused != 'true' &&
+      needs.check.outputs.docker == 'true' && needs.check.outputs.reused != 'true' &&
       github.event_name != 'pull_request' && toJSON(inputs.image) != 'false'
     runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 20
