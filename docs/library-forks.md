@@ -29,7 +29,7 @@ organisation's copy.
 
 1. **Parent → forks.** The parent's push to its default branch sends `upstream-updated` to each fork
    (`kskill-sync-upstream.yml`, as before). A library's release sends it once more after the tag exists
-   (`kskill-release-please.yml`).
+   (`kskill-release-please.yml`). A repository with no fork sends neither.
    - The fork's inbox syncs: a fast-forward, or the `chore/sync-upstream` PR when the fork carries commits of its own.
    - In a **library fork** (`role` `library`, inherited from the parent), `Kheona Skill · PR` merges that PR on green
      CI alone, with a merge commit. A blocking review verdict still stops it.
