@@ -47,6 +47,7 @@ stack() {
 interactive() { $APPLY && { [ "${KSKILL_SETUP_TTY:-}" = 1 ] || [ -t 0 ]; }; }
 # What a person confirmed and GitHub can't show this login, one "<key> <value>" line each, in the clone's .git.
 STATE="$(git -C "$DIR" rev-parse --absolute-git-dir 2>/dev/null || echo "$DIR/.git")/kskill-setup.state"
+CHECK="${STATE%/*}/kskill-setup-check.txt"   # never $DIR/.git: a file in a worktree
 remembered() { grep -qxF "$1" "$STATE" 2>/dev/null; }
 remember() { remembered "$1" || echo "$1" >> "$STATE"; }
 OWNER=${REPO%%/*}
@@ -257,8 +258,8 @@ elif interactive; then
 else for s in "${missing[@]}"; do todo "secret $s"; guide "$s"; done; fi
 
 # 9. The repository check, from this version's files.
-if bash "$SKILL/scripts/kskill-repo-check.sh" "$DIR" "$SKILL" > "$DIR/.git/kskill-setup-check.txt" 2>&1; then ok "repository check"
-else todo "repository check fails: $(grep -m1 -E '^(error|::error)' "$DIR/.git/kskill-setup-check.txt" | cut -c1-160)"; fi
+if bash "$SKILL/scripts/kskill-repo-check.sh" "$DIR" "$SKILL" > "$CHECK" 2>&1; then ok "repository check"
+else todo "repository check fails: $(grep -m1 -E '^(error|::error)' "$CHECK" | cut -c1-160)"; fi
 
 # 10. The proof: what this run wrote goes in one PR, whose CI runs the gate this repository now has.
 changes=$(git -C "$DIR" status --porcelain)

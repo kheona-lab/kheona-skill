@@ -71,6 +71,12 @@ check "... the script never reads a value" "$(grep -cE 'read -[a-z]*s' "$S")" '^
 check "... the PR left to a person when it cannot push" "$out" 'todo  the PR'
 check "... with the command that sets it" "$out" 'todo  secret ANDROID_KEY_ALIAS'$'\n''.*'$'\n''.*'$'\n''  Set it: gh secret set ANDROID_KEY_ALIAS'
 
+# From a worktree, whose .git is a file.
+git -C "$R" worktree add -q "$T/wt" HEAD
+out=$(cd "$T" && bash "$S" o/app "$T/wt" 2>&1)
+check "a worktree: the repository check is read, not a missing file" "$(grep -c 'Not a directory' <<<"$out")" '^0$'
+git -C "$R" worktree remove --force "$T/wt"
+
 # A person at the keyboard: the App confirmed (remembered), one secret set while it waits, one skipped, then q.
 echo 'ANDROID_KEYSTORE_BASE64 ANDROID_PLAY_STORE_JSON_KEY_BASE64 APPLE_DIST_CERTIFICATE_P12_BASE64 APPLE_DIST_CERTIFICATE_PASSWORD APPLE_API_KEY_ID APPLE_API_ISSUER_ID CLAUDE_CODE_OAUTH_TOKEN' > "$FAKE/secrets"
 echo 'ANDROID_KEYSTORE_PASSWORD' > "$FAKE/later"; rm -f "$FAKE/n"

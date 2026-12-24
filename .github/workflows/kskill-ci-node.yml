@@ -11,7 +11,7 @@
 #
 # Jobs: "Read the configuration" (the App secrets check, the tested tree, the repository check from
 # actions/kskill-repo-check, then .kheona.json) -> "Check, build and test" and, when a Dockerfile exists, "Build the
-# Docker image" (built, never pushed), in parallel. The image is built only where nothing else builds it: never on a
+# Docker image" (built, never pushed), in parallel, with "Check the Tauri app" where .kheona.json names one. The image is built only where nothing else builds it: never on a
 # pull request, and not where
 # the caller passes `image: false` (the deploy's gate, kskill-main.yml before a staging deploy). Needs nothing beyond a
 # caller's `contents: read`.
@@ -40,6 +40,11 @@
 #                                            (kskill-main.yml calls this gate once per push).
 #   timeoutMinutes  integer 30               timeout of "Check, build and test".
 #   coveragePath    string  "coverage/"      the raw coverage report uploaded as the `coverage` artifact.
+#   privatePackages boolean false            package.json names private GitHub repositories: `npm ci` reads them with the
+#                                            broker's shared read-only token (kskill-npm-ci.sh). They commit their build.
+#   tauri           string  none             the folder of a Tauri app (holding src-tauri/): "Check the Tauri app", on
+#                                            Linux: cargo fmt, clippy (warnings fail) and test, with the Rust version
+#                                            its rust-toolchain.toml pins. Builds and signs nothing to hand out.
 # Once per tree (kskill-tested-tree.sh): a push to the default branch (kskill-main.yml's call) or of a version tag on it
 # whose tree a green `Kheona Skill · PR` run tested, and release-please's version-only release PR (its base's tree),
 # run only their first job; a dispatch always runs in full.
@@ -101,6 +106,9 @@ jobs:
       env_json: ${{ steps.config.outputs.env_json }}
       mongo: ${{ steps.config.outputs.mongo }}
       coverage_path: ${{ steps.config.outputs.coverage_path }}
+      private_packages: ${{ steps.config.outputs.private_packages }}
+      tauri: ${{ steps.config.outputs.tauri }}
+      run_tauri: ${{ steps.tauri.outputs.run }}
       run_build: ${{ steps.config.outputs.run_build }}
       run_typecheck: ${{ steps.config.outputs.run_typecheck }}
       run_lint: ${{ steps.config.outputs.run_lint }}
@@ -191,6 +199,18 @@ jobs:
           CALLED: ${{ toJSON(inputs.called) == 'true' }}
           PHASE: ${{ steps.phase.outputs.phase }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-node-config.sh" ci
+
+      - name: Decide whether to check the Tauri app
+        id: tauri
+        if: steps.reuse.outputs.reused != 'true' && steps.config.outputs.tauri != ''
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          FOLDER: ${{ steps.config.outputs.tauri }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-tauri-plan.sh" "$FOLDER" | tee -a "$GITHUB_OUTPUT"
 
   checks:
     name: Check, build and test
@@ -283,8 +303,20 @@ jobs:
         working-directory: ${{ needs.setup.outputs.lib_path }}
         run: npm run build
 
+      # Read-only, the repositories the broker shares with this owner (private packages of package.json).
+      - name: Mint the packages token
+        id: packages
+        if: needs.setup.outputs.private_packages == 'true'
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          shared: 'true'
+          permissions: '{"contents": "read"}'
+
       - name: Install dependencies
-        run: npm ci
+        env:
+          PACKAGES_TOKEN: ${{ steps.packages.outputs.token }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-npm-ci.sh"
 
       # The lib's MUST rule 1: every package the lib declares is locked at exactly the lib's version. Compares
       # the two lockfiles (the root `npm ci` prunes the lib's node_modules, so installed trees compare nothing).
@@ -380,6 +412,48 @@ jobs:
           if-no-files-found: warn
           # 1 day, not the 90-day default: one report per run is storage billed for as long as it is kept.
           retention-days: 1
+
+  tauri:
+    name: Check the Tauri app
+    needs: setup
+    if: needs.setup.outputs.run == 'true' && needs.setup.outputs.run_tauri == 'true'
+    permissions:
+      contents: read
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ needs.setup.outputs.tauri }}/src-tauri
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the web view and Rust
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-tauri-setup.sh"
+
+      # Not on a self-hosted runner: ~/.cargo stays on its disk.
+      - name: Cache the crates and their build
+        if: runner.environment == 'github-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ${{ needs.setup.outputs.tauri }}/src-tauri/target
+          key: tauri-${{ runner.os }}-${{ hashFiles(format('{0}/src-tauri/Cargo.lock', needs.setup.outputs.tauri), format('{0}/src-tauri/rust-toolchain.toml', needs.setup.outputs.tauri)) }}
+
+      - name: Check the formatting
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run the tests
+        run: cargo test --locked
 
   docker:
     name: Build the Docker image

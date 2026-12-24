@@ -23,7 +23,7 @@ W="$HERE/.github/workflows"
 for j in pr:title pr:checks pr:merge ci:stack main:stack ci-node:setup deploy:plan deploy:image deliver-flutter:config release-please:release; do
   check "small runner: $j" "$(y "$W/kskill-${j%%:*}.yml" "w['jobs']['${j##*:}']['runs-on']")" "KSKILL_RUNNER_LINUX_SMALL \\|\\| vars.KSKILL_RUNNER_LINUX \\|\\| 'ubuntu-26.04'"
 done
-for j in ci-node:checks ci-flutter:verify; do
+for j in ci-node:checks ci-node:tauri ci-flutter:verify; do
   check "never the small runner: $j" "$(y "$W/kskill-${j%%:*}.yml" "w['jobs']['${j##*:}']['runs-on']")" "^\\$\\{\\{ vars.KSKILL_RUNNER_LINUX \\|\\|"
 done
 
