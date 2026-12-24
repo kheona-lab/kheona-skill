@@ -110,5 +110,28 @@ check "gate: eslint alone still runs" "$out" 'ran --no-install eslint'
 check "gate: ... without oxlint" "$out" 'oxlint' absent
 check "the shared Oxlint rules are JSON, type-aware" "$(jq -r '.options.typeAware' "$HERE/.github/config/kskill-oxlint.json")" '^true$'
 
+# A finding must reach Claude: one JSON object and nothing around it (text before it makes the whole output plain text,
+# which a PreToolUse hook shows to nobody), with the findings in additionalContext.
+is_context() { jq -se 'length == 1 and .[0].hookSpecificOutput.hookEventName == "PreToolUse" and (.[0].hookSpecificOutput.additionalContext | test("K3\\.1"))' <<<"$1" >/dev/null 2>&1; }
+newrepo; echo '{"name":"x"}' > "$T/r/package.json"; out=$(gate)
+is_context "$out" && ok "gate: advisory, one JSON object with the findings as context" || bad "gate: advisory, one JSON object with the findings as context" "$out"
+jq -e '.hookSpecificOutput | has("permissionDecision") | not' <<<"$out" >/dev/null 2>&1 && ok "gate: ... and no decision" || bad "gate: ... and no decision" "$out"
+
+# The repository checked is the one the edit or the command is in, not the session's folder.
+mkdir -p "$T/other"; git -C "$T/other" init -q
+hook() { (cd "$T/other" && jq -nc --arg c "$1" --arg d "$T/other" '{cwd: $d, tool_input: {command: $c}}' | PATH="$T/bin:$PATH" bash "$ENFORCE" gate 2>&1); }
+out=$(hook "git commit -m x"); check "gate: a commit in a repository without a stack, silent" "$out" '.' absent
+for c in "cd $T/r && git commit -m x" "cd ../r; git commit -m x" "git -C $T/r commit -m x" "cd \"$T/r\" && git commit -m x"; do
+  out=$(hook "$c"); is_context "$out" && ok "gate: from another folder, ${c//$T/T}" || bad "gate: from another folder, ${c//$T/T}" "$out"
+done
+# Claude Code runs the hook without its `if` when it cannot split the command: one that commits nothing costs nothing.
+for c in "cd $T/r && gh run list" "cd $T/r && curl -s https://example.com | tail -5" "cd $T/r && git log --oneline" "cd $T/r && git push"; do
+  check "gate: not a commit, silent: ${c#*&& }" "$(hook "$c")" '.' absent
+done
+out=$(hook "cd $T/r && git -c user.name=x commit -m x"); is_context "$out" && ok "gate: git with options before commit" || bad "gate: git with options before commit" "$out"
+mkdir -p "$T/r/src"; printf 'console.log("token", token);\n' > "$T/r/src/a.ts"
+out=$(cd "$T/other" && bash "$ENFORCE" fast "$T/r/src/a.ts" </dev/null 2>&1)
+check "fast: a file of another repository than the session's" "$out" 'K5\.2'
+
 echo "$pass passed, $failn failed"
 [ "$failn" = 0 ]

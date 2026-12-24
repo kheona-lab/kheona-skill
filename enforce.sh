@@ -35,6 +35,27 @@
 
 set -uo pipefail
 TIER="${1:-}"; FILE="${2:-}"
+# The repository to check is the one the edit or the command is in, which is not always the session's folder: a session
+# opened in a folder of clones, or a commit in a worktree. `fast` starts from the file; `gate` and `full` read the hook's
+# input (cwd and command) on stdin and follow its `cd DIR` and `git -C DIR`. Run by hand, both start from here.
+cd_repo() { [ -d "$1" ] && git -C "$1" rev-parse --show-toplevel >/dev/null 2>&1 && { cd "$1" || return; }; }
+case "$TIER" in
+  fast) [ -z "$FILE" ] || { cd_repo "$(dirname "$FILE")" && FILE="$PWD/$(basename "$FILE")"; } ;;
+  gate|full)
+    INPUT=""; [ -t 0 ] || IFS= read -r -d '' -t 2 INPUT || true
+    if [ -n "$INPUT" ] && jq -e '.tool_input.command' >/dev/null 2>&1 <<<"$INPUT"; then
+      # Claude Code runs a hook without its `if` when it cannot split the command: leave what is not a commit or a push.
+      if [ "$TIER" = gate ]; then VERB=commit; else VERB=push; fi
+      jq -r '.tool_input.command' <<<"$INPUT" | grep -qE "(^|[^[:alnum:]_./-])git( +[^;&|]*)? +$VERB([^[:alnum:]_-]|\$)" || exit 0
+      cd_repo "$(jq -r '.cwd // empty' <<<"$INPUT")"
+      while IFS= read -r d; do
+        d="${d#cd }"; d="${d#-C }"; d="${d#"${d%%[! ]*}"}"; d="${d//[\"\']/}"
+        # shellcheck disable=SC2088 # why: a literal ~ in the command's text, expanded here
+        case "$d" in '~'|'~/'*) d="$HOME${d#\~}" ;; esac
+        cd_repo "$d"
+      done < <(jq -r '.tool_input.command' <<<"$INPUT" | grep -oE "(^|[;&|( ])(cd|-C) +(\"[^\"]+\"|'[^']+'|[^ ;&|)]+)" | sed -E 's/^[;&|( ]//')
+    fi ;;
+esac
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$ROOT" || exit 0
 
@@ -416,7 +437,8 @@ case "$TIER" in
 esac
 
 if [ -z "$FAILS" ]; then
-  [ -n "$NOTES" ] && jq -nc --arg m "Kheona standard — K4 items deferred in the bootstrap phase:"$'\n'"$NOTES" '{systemMessage:$m}'
+  [ -n "$NOTES" ] && jq -nc --arg m "Kheona standard — K4 items deferred in the bootstrap phase:"$'\n'"$NOTES" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m},systemMessage:$m}'
   exit 0
 fi
 [ -z "$NOTES" ] || FAILS="$FAILS"$'\n'"$NOTES"
@@ -432,8 +454,9 @@ if blocking; then
     systemMessage:"Kheona gate blocked this — see the reason above."
   }'
 else
-  # Advisory: surface the findings, let the command through.
-  printf '%s\n(advisory — not blocked. Set {"blocking": true} in .kheona.json to enforce.)\n' "$MSG"
-  jq -nc --arg m "$MSG" '{systemMessage:($m + "\n(advisory — not blocked)")}'
+  # Advisory: the findings go to Claude (additionalContext) and to the person (systemMessage), the command goes through.
+  # One JSON object and nothing else on stdout: with text around it Claude Code reads no JSON, and shows nobody the text.
+  jq -nc --arg m "$MSG"$'\n''(advisory — not blocked. Set {"blocking": true} in .kheona.json to enforce.)' \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m},systemMessage:$m}'
 fi
 exit 0
