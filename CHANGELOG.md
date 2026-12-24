@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.26.0](https://github.com/kheona-lab/kheona-skill/compare/v2.25.1...v2.26.0) (2026-12-24)
+
+
+### Features
+
+* **ci:** the Node gate checks a Tauri app and installs private packages ([#188](https://github.com/kheona-lab/kheona-skill/issues/188)) ([10cf8ef](https://github.com/kheona-lab/kheona-skill/commit/10cf8efe2f14c78543c8b6c628242e929e6a0ea8))
+
 ## [2.25.1](https://github.com/kheona-lab/kheona-skill/compare/v2.25.0...v2.25.1) (2026-12-24)
 
 
