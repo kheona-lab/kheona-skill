@@ -39,6 +39,8 @@
 #      (a bumped package's install script runs there) and uploads the output when it changed; a second job, which runs
 #      nothing of the PR, commits it to the PR's branch with the App's token, so this workflow runs again on the new
 #      head. The merge never takes a run whose build changed the output.
+#   5. iOS pins, in a Flutter app: when CI failed because Xcode rewrote a committed Package.resolved, the pins-commit job
+#      commits what it wrote to an automation's branch, and this workflow runs again on the new head.
 # `pull_request` from a branch of this repository has its secrets (Renovate, the App and @claude push such branches);
 # a fork's PR has none and fails CI's first step by name. Running the merge from the PR's own copy of this file adds no
 # power: any workflow change on a branch of this repository already runs with its secrets, and the repository check
@@ -465,6 +467,58 @@ jobs:
           git commit -m "chore: rebuild $OUT for the dependency update (#$NUMBER)"
           git push origin "HEAD:$HEAD_REF"
 
+  # An update that moves an iOS plugin moves its Swift packages, which only Xcode can resolve: Renovate changes
+  # pubspec.lock alone, and the iOS packages job fails on the pins it had to rewrite. Its result is committed here, so
+  # the next run passes and merges. Nothing of the PR runs: a patch that may touch Package.resolved files only.
+  pins-commit:
+    name: Commit the iOS pins
+    needs: [title, ci]
+    if: >-
+      !cancelled() && needs.ci.result == 'failure' && needs.title.outputs.stack == 'flutter' &&
+      github.event.pull_request.user.login == vars.KSKILL_BOT &&
+      github.event.pull_request.head.repo.full_name == github.repository && (
+        startsWith(github.head_ref, 'renovate/') || github.head_ref == 'chore/bump-lib' ||
+        startsWith(github.head_ref, 'chore/refresh-') || startsWith(github.head_ref, 'doctor/'))
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      # Absent when CI failed for another reason: the later steps are skipped.
+      - name: Download the pins Xcode wrote
+        id: pins
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kskill-ios-pins
+          path: ${{ runner.temp }}/kskill-ios-pins
+
+      - name: Mint the App token
+        id: app
+        if: steps.pins.outcome == 'success'
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          permissions: '{"contents": "write"}'
+
+      - name: Check out the PR's branch
+        if: steps.pins.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1  # zizmor: ignore[artipacked] -- pushes with the App token
+        with:
+          ref: ${{ github.head_ref }}
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Commit and push
+        if: steps.pins.outcome == 'success'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-ios-pins.sh" "$RUNNER_TEMP/kskill-ios-pins/kskill-ios-pins.patch"
+
   merge:
     name: Merge if eligible
     needs: [ci, checks, review, dist-build]
@@ -614,7 +668,11 @@ jobs:
             { echo "number=$NUMBER"; echo "sha=$head"; echo "method=$method"; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          case "$branch" in
+          # A library bump Claude Code had to adapt carries no `automerge` label: it merges on the reviewed rules, like
+          # any fix an automation wrote.
+          rules=$branch
+          if [ "$branch" = chore/bump-lib ] && [ "$(labelled automerge)" != true ]; then rules=doctor/bump-lib; fi
+          case "$rules" in
             renovate/* | chore/bump-lib)
               [ "$(labelled automerge)" = true ] || skip "not labelled automerge (author $author)."
               # kheona-skill's own update merges by itself within a major only: the callers' generated header names

@@ -505,13 +505,27 @@ jobs:
           fi
 
       - name: Check the committed pins
+        id: pins
         run: |
           if ! git diff --exit-code --stat -- '*Package.resolved'; then
             git diff -- '*Package.resolved'
+            git diff --binary -- '*Package.resolved' > "$RUNNER_TEMP/kskill-ios-pins.patch"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "::error::Xcode rewrote a committed Package.resolved: the pins no longer match the dependencies. Run the same resolution locally and commit the result (see the diff above)."
             exit 1
           fi
           echo "The committed Swift package pins match the dependencies."
+
+      # What Xcode wrote: on an automation's PR, kskill-pr.yml's pins-commit job commits it to the branch.
+      - name: Upload the pins Xcode wrote
+        if: failure() && steps.pins.outputs.changed == 'true' && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kskill-ios-pins
+          path: ${{ runner.temp }}/kskill-ios-pins.patch
+          retention-days: 1
+          overwrite: true
 
       # Remembers that these iOS inputs resolved green (kskill-ios-key.sh): the next push of this PR, or another PR
       # with the same inputs, skips this job (kskill-ios-plan.sh). An empty file under the key; a failure to save

@@ -22,4 +22,23 @@ check "only git dependencies shared: nothing compared, refused" "$(run)" 'nothin
 mv "$T/submodules/lib" "$T/submodules/keel"
 lock '{"express":"5.2.0","kheona-skill":"1.0.3"}' > "$T/package-lock.json"
 check "submodules/keel is the default when it exists" "$(run)" 'express: this project 5\.2\.0, lib 5\.3\.0.*rc=1'
+# A development tool of lib's (typescript) never loads beside it: the project keeps its own major; within one, and for
+# every runtime package, lib's version is required.
+echo '{"name":"lib","dependencies":{"express":"^5.0.0"},"peerDependencies":{"mongodb":"^7.0.0"},"devDependencies":{"typescript":"7.1.2","knip":"^6.0.0","mongodb":"^7.0.0"}}' > "$T/submodules/keel/package.json"
+lock '{"express":"5.3.0","mongodb":"7.10.1","typescript":"7.1.2","knip":"6.57.0"}' > "$T/submodules/keel/package-lock.json"
+lock '{"express":"5.3.0","mongodb":"7.10.1","typescript":"6.0.3","knip":"6.57.0"}' > "$T/package-lock.json"
+check "another major of a development tool passes" "$(run)" 'OK: .*rc=0'
+lock '{"express":"5.3.0","mongodb":"7.10.1","typescript":"6.0.3","knip":"6.50.0"}' > "$T/package-lock.json"
+check "a development tool in the same major is still aligned" "$(run)" 'knip: this project 6\.50\.0.*rc=1'
+lock '{"express":"4.0.0","mongodb":"7.10.1","typescript":"6.0.3"}' > "$T/package-lock.json"
+check "another major of a runtime package fails" "$(run)" 'express: this project 4\.0\.0.*rc=1'
+lock '{"express":"5.3.0","mongodb":"6.0.0","typescript":"6.0.3"}' > "$T/package-lock.json"
+check "another major of a peer lib also develops with fails" "$(run)" 'mongodb: this project 6\.0\.0.*rc=1'
+# The bump itself (kskill-align-lib-versions.mjs), npm replaced by a recorder.
+mkdir -p "$T/bin"; printf '#!/usr/bin/env bash\necho "npm $*"\n' > "$T/bin/npm"; chmod +x "$T/bin/npm"
+echo '{"name":"app","dependencies":{"express":"5.2.0"},"devDependencies":{"typescript":"6.0.3","knip":"6.50.0"}}' > "$T/package.json"
+lock '{"express":"5.2.0","mongodb":"7.10.1","typescript":"6.0.3","knip":"6.50.0"}' > "$T/package-lock.json"
+out=$(cd "$T" && PATH="$T/bin:$PATH" node "$HERE/.github/scripts/kskill-align-lib-versions.mjs" 2>&1)
+check "the bump installs lib's runtime version" "$out" 'npm install --save-exact express@5\.3\.0'
+check "... the tool within its major, never typescript 7" "$out" $'npm install --save-dev --save-exact knip@6\\.57\\.0\n'
 echo "lib-versions: $pass passed, $failed failed"; [ "$failed" = 0 ]

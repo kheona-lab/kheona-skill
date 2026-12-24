@@ -4,7 +4,8 @@
 // lib declares at the exact version lib's lockfile resolves, so kskill-check-lib-versions.mjs passes
 // (submodules/lib/CLAUDE.md, "Rules for any project consuming this library", rule 1).
 // - A package this project declares too: installed at lib's exact version (saved exact, so a lock file refresh
-//   cannot move it within a range), in the section it already has.
+//   cannot move it within a range), in the section it already has. A tool only lib's devDependencies name keeps
+//   this project's major (`ownMajor` below).
 // - A package only lib declares (it reaches this project through lib, e.g. an SDK lib uses): pinned with an
 //   npm `overrides` entry, kept in sync with lib on every bump. Without it npm resolves lib's semver range to
 //   whatever is newest on the registry, which drifts from lib's own lockfile one patch at a time.
@@ -32,9 +33,20 @@ const declaredByLib = Object.keys(libSpecs).filter((name) => fromRegistry(libSpe
 const libVersion = (name) => libLock[`node_modules/${name}`]?.version;
 const declaredHere = (name) => name in (manifest.dependencies ?? {}) || name in (manifest.devDependencies ?? {});
 
+// A tool only lib's devDependencies name (typescript, knip, prettier...) never loads beside lib at runtime: it follows
+// lib within the major this project runs, never across one. lib 4.4.1's TypeScript 7 made every consumer still on
+// typescript-eslint uninstallable (`npm ci`: ERESOLVE); a major is the project's own update, Renovate's.
+const libDevOnly = (name) => !(name in { ...libManifest.dependencies, ...libManifest.peerDependencies });
+const lock = readJson('package-lock.json').packages ?? {};
+const major = (version) => String(version).split('.')[0];
+const ownMajor = (name) => {
+  const here = lock[`node_modules/${name}`]?.version;
+  return libDevOnly(name) && here !== undefined && major(here) !== major(libVersion(name));
+};
+
 const specsFor = (section) =>
   Object.keys(manifest[section] ?? {})
-    .filter((name) => declaredByLib.includes(name) && libVersion(name))
+    .filter((name) => declaredByLib.includes(name) && libVersion(name) && !ownMajor(name))
     .map((name) => `${name}@${libVersion(name)}`);
 
 // Transitive-only packages: pin through `overrides`. lib's runtime/peer packages at the top level (the project

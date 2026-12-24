@@ -193,6 +193,15 @@ reset; pr chore/bump-lib y; verdict blocking $HEAD
 check "bump-lib, blocking at head: skipped"                         "$(merge chore/bump-lib)" 'Claude review: blocking at'
 reset; pr chore/bump-lib y
 check "bump-lib, no verdict at its head: not merged"                "$(merge chore/bump-lib)" 'no Claude review of'
+# A bump Claude Code had to adapt has no `automerge` label: the reviewed rules, as for any fix an automation wrote.
+reset; pr chore/bump-lib; verdict ok $HEAD
+check "bump-lib adapted, ok at head: merged"                    "$(merge chore/bump-lib)" '^number=7$'
+reset; pr chore/bump-lib; verdict needs-person $HEAD
+check "bump-lib adapted, needs a person: skipped"               "$(merge chore/bump-lib)" 'Claude review: needs-person'
+reset; pr chore/bump-lib
+check "bump-lib adapted, no verdict: skipped"                   "$(merge chore/bump-lib)" 'no Claude review verdict'
+reset; pr chore/bump-lib; verdict failed $HEAD
+check "bump-lib adapted, review failed: skipped"                "$(merge chore/bump-lib)" 'Claude review: failed'
 reset; pr doctor/fix-x; verdict ok $HEAD
 check "doctor, ok at head: merged"                                  "$(merge doctor/fix-x)" '^number=7$'
 reset; pr doctor/fix-x; verdict blocking $HEAD

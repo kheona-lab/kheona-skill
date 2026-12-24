@@ -6,7 +6,8 @@
 //
 // For every package that <lib>/package.json declares (dependencies, devDependencies, peerDependencies) AND that
 // both lockfiles resolve at the top level, the version in ./package-lock.json must equal the one in
-// <lib>/package-lock.json. A package lib takes from git, a URL or a path has no registry version: not compared.
+// <lib>/package-lock.json. A tool only lib's devDependencies name (typescript, knip...) never loads beside lib at
+// runtime: another major of it is this project's choice and passes. A package lib takes from git, a URL or a path has no registry version: not compared.
 //
 // It reads the two lockfiles, not the two node_modules trees: `npm ci` in the root treats the file:-linked lib
 // as part of its own tree and prunes <lib>/node_modules down to a handful of entries, so comparing the
@@ -46,6 +47,10 @@ for (const name of [...declared].sort()) {
     continue; // not resolved at the top level on one side: nothing to compare
   }
   compared += 1;
+  const devOnly = !(name in { ...libManifest.dependencies, ...libManifest.peerDependencies });
+  if (devOnly && root.split('.')[0] !== lib.split('.')[0]) {
+    continue; // this project's own major of a development tool
+  }
   if (root !== lib) {
     mismatches.push({ name, root, lib });
   }

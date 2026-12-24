@@ -137,4 +137,5 @@ runs:
         PIPENV_VERSION: ${{ inputs.pipenv-version }}
       run: |
         python -m pip install --disable-pip-version-check "pipenv==$PIPENV_VERSION"
+        bash "$KSKILL_HOME/.github/scripts/kskill-pipenv-fresh.sh"
         pipenv install --dev --deploy
