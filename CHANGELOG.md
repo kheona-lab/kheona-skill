@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.26.2](https://github.com/kheona-lab/kheona-skill/compare/v2.26.1...v2.26.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ci:** the Python gate reaches its scripts; fewer jobs, faster Flutter tests ([#192](https://github.com/kheona-lab/kheona-skill/issues/192)) ([9ad02b2](https://github.com/kheona-lab/kheona-skill/commit/9ad02b2dcd9e997a5c2db695c82b30a735e2aac9))
+
 ## [2.26.1](https://github.com/kheona-lab/kheona-skill/compare/v2.26.0...v2.26.1) (2026-12-24)
 
 
