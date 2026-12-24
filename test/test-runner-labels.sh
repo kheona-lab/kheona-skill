@@ -18,4 +18,20 @@ check "iOS delivery: never on a self-hosted runner" "$(y $DELIVER 'w["jobs"]["io
 check "only the iOS check reads KSKILL_RUNNER_MACOS" \
   "$(grep -l KSKILL_RUNNER_MACOS .github/workflows/*.yml | tr '\n' ' ')" '^\.github/workflows/kskill-ci-flutter\.yml $'
 
+# The short jobs go to KSKILL_RUNNER_LINUX_SMALL, else where every Linux job goes; the ones that build or test never do.
+W="$HERE/.github/workflows"
+for j in pr:title pr:checks pr:merge ci:stack main:stack ci-node:setup deploy:plan deploy:image deliver-flutter:config release-please:release; do
+  check "small runner: $j" "$(y "$W/kskill-${j%%:*}.yml" "w['jobs']['${j##*:}']['runs-on']")" "KSKILL_RUNNER_LINUX_SMALL \\|\\| vars.KSKILL_RUNNER_LINUX \\|\\| 'ubuntu-26.04'"
+done
+for j in ci-node:checks ci-flutter:verify; do
+  check "never the small runner: $j" "$(y "$W/kskill-${j%%:*}.yml" "w['jobs']['${j##*:}']['runs-on']")" "^\\$\\{\\{ vars.KSKILL_RUNNER_LINUX \\|\\|"
+done
+
+# A library bump: installed as the gate installs, and its PR ready (or a draft) before the push whose run merges it.
+for j in bump-lib bump-lib-flutter; do
+  s=$(y "$W/kskill-inbox.yml" "w['jobs']['$j']['steps'].map{|x| x['run'].to_s}.find{|r| r.include?('gh pr ready')}")
+  check "$j: ready before the push" "$(grep -nE 'gh pr ready|push --force' <<<"$s" | head -1)" 'gh pr ready'
+done
+check "bump-lib: npm ci before the build" "$(y "$W/kskill-inbox.yml" "w['jobs']['bump-lib']['steps'].find{|x| x['id']=='verify'}['run']")" 'npm ci && npm run build'
+
 echo "$pass passed, $failed failed"; [ "$failed" = 0 ]

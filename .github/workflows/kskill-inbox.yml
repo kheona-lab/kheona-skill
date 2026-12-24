@@ -254,6 +254,8 @@ jobs:
         # `file:` package), so `npm ci` refuses it as out of sync. This is the step that rewrites it.
         run: npm install && node "$KSKILL_HOME/.github/scripts/kskill-align-lib-versions.mjs" && node "$KSKILL_HOME/.github/scripts/kskill-check-lib-versions.mjs"
 
+      # `npm ci` first, as the gate installs: it refuses a peer conflict the `npm install` above lets through, and a PR
+      # it refuses would wait for a merge that never comes.
       - name: Build and test
         id: verify
         if: steps.release.outputs.current != 'true'
@@ -263,7 +265,7 @@ jobs:
         run: |
           set -o pipefail
           # shellcheck disable=SC2086 # why: TEST is a command and its flags, split on purpose
-          if (npm run build && $TEST) 2>&1 | tee "$RUNNER_TEMP/verify.log"; then
+          if (npm ci && npm run build && $TEST) 2>&1 | tee "$RUNNER_TEMP/verify.log"; then
             echo "passed=true" >> "$GITHUB_OUTPUT"
           else
             echo "passed=false" >> "$GITHUB_OUTPUT"
@@ -308,7 +310,7 @@ jobs:
         run: |
           set -o pipefail
           # shellcheck disable=SC2086 # why: TEST is a command and its flags, split on purpose
-          if (npm run build && $TEST) 2>&1 | tee "$RUNNER_TEMP/verify.log"; then
+          if (npm ci && npm run build && $TEST) 2>&1 | tee "$RUNNER_TEMP/verify.log"; then
             echo "passed=true" >> "$GITHUB_OUTPUT"
           else
             echo "passed=false" >> "$GITHUB_OUTPUT"
@@ -335,10 +337,10 @@ jobs:
             if [ "$adapted" = "true" ]; then
               echo "The release broke the build or tests; **Claude Code adapted this project** and they now pass. Review its changes."
             elif [ "$passed" = "true" ]; then
-              echo "\`npm run build && $TEST\` **passed** in the job that opened this PR."
+              echo "\`npm ci && npm run build && $TEST\` **passed** in the job that opened this PR."
               if [ "$SAME_MAJOR" = "true" ]; then echo; echo "Same lib major: labelled \`automerge\`, merged by \`Kheona Skill · PR\` once CI and Claude's review pass it."; fi
             else
-              echo "\`npm run build && $TEST\` **fails** with this release (draft). End of the log:"
+              echo "\`npm ci && npm run build && $TEST\` **fails** with this release (draft). End of the log:"
               echo; echo '```'; tail -n 60 "$RUNNER_TEMP/verify.log"; echo '```'
             fi
             echo; echo "Opened by \`Kheona Skill · Inbox\` (kskill-inbox.yml, job bump-lib)."
@@ -358,11 +360,14 @@ jobs:
           git commit -m "fix(deps): bump lib to $TAG"
           # The App token named in the push itself: Claude Code's step leaves git configured with its own (read-only)
           # token, which a plain `git push origin` would use (403). No header or helper of another step takes part.
+          # Ready or draft before the push: the push's run reads that state, and it is the run that merges.
+          if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" != "0" ]; then
+            if [ "$passed" = "true" ]; then gh pr ready "$BRANCH" || true; else gh pr ready "$BRANCH" --undo || true; fi
+          fi
           git -c http.https://github.com/.extraheader= -c credential.helper= \
             push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" != "0" ]; then
             gh pr edit "$BRANCH" --title "fix(deps): bump lib to $TAG" --body-file "$RUNNER_TEMP/pr-body.md"
-            if [ "$passed" = "true" ]; then gh pr ready "$BRANCH" || true; else gh pr ready "$BRANCH" --undo || true; fi
           else
             draft=""; if [ "$passed" != "true" ]; then draft="--draft"; fi
             # shellcheck disable=SC2086 # why: empty or one flag, on purpose
@@ -538,11 +543,14 @@ jobs:
           leaks="$(git diff --cached -U0 | grep -E '^\+.*https://[^/@[:space:]$]+@github\.com' || true)"
           if [ -n "$leaks" ]; then echo "::error::A GitHub URL with credentials is staged. Nothing was committed."; exit 1; fi
           git commit -m "fix(deps): bump $name to $TAG"
+          # Ready or draft before the push: the push's run reads that state, and it is the run that merges.
+          if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" != "0" ]; then
+            if [ "$PASSED" = "true" ]; then gh pr ready "$BRANCH" || true; else gh pr ready "$BRANCH" --undo || true; fi
+          fi
           git -c http.https://github.com/.extraheader= -c credential.helper= \
             push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" != "0" ]; then
             gh pr edit "$BRANCH" --title "fix(deps): bump $name to $TAG" --body-file "$RUNNER_TEMP/pr-body.md"
-            if [ "$PASSED" = "true" ]; then gh pr ready "$BRANCH" || true; else gh pr ready "$BRANCH" --undo || true; fi
           else
             draft=""; if [ "$PASSED" != "true" ]; then draft="--draft"; fi
             # shellcheck disable=SC2086 # why: empty or one flag, on purpose
@@ -594,7 +602,8 @@ jobs:
     runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     concurrency:
       group: kskill-sync-upstream-${{ github.event_name == 'push' && 'notify' || 'sync' }}
-      cancel-in-progress: true
+      # Never cut short: it may mirror release tags, and a tag pushed without its notice is never announced.
+      cancel-in-progress: false
     timeout-minutes: 15
     # Every write goes through the App token; the job's own token only reads.
     permissions:
