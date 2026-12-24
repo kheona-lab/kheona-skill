@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, createSign } from 'node:crypto';
-import { handle, decide } from '../index.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { handle, decide, WORKFLOWS } from '../index.mjs';
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const app = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -14,6 +15,7 @@ const oidc = (over = {}, key = privateKey) => {
   const unsigned = `${b64({ alg: 'RS256', kid: 'k' })}.${b64({ ...claims, ...over })}`;
   return `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url')}`;
 };
+const ref = (file) => `owner/kheona-skill/.github/workflows/${file}@refs/tags/v1.0.0`;
 const policy = { workflowRepositories: ['owner/kheona-skill'], owners: ['owner'], maxPermissions: { contents: 'write', pull_requests: 'write' }, shared: { owner: ['owner/library'] }, acrossOwners: ['owner/runner'], ownOwner: ['owner/library-fork'] };
 const env = { POLICY: JSON.stringify(policy), KSKILL_APP_ID: '1', KSKILL_APP_PRIVATE_KEY: app.privateKey.export({ type: 'pkcs8', format: 'pem' }) };
 const calls = [];
@@ -66,20 +68,49 @@ test("another repository only as this fork's parent", async () => {
   assert.equal((await ask('/token', oidc(), { repository: 'someone/else' })).status, 403);
 });
 test('/tokens only from a listed repository', async () => {
-  assert.equal((await ask('/tokens', oidc())).status, 403);
-  const r = await ask('/tokens', oidc({ repository: 'owner/runner' }));
+  assert.equal((await ask('/tokens', oidc({ job_workflow_ref: ref('kskill-renovate.yml') }))).status, 403);
+  const r = await ask('/tokens', oidc({ repository: 'owner/runner', job_workflow_ref: ref('kskill-renovate.yml') }));
   assert.deepEqual(await r.json(), { tokens: { owner: 'minted' } });
 });
 test('/tokens {own: true}: one token, the asking owner, contents write at most, from a listed repository', async () => {
-  assert.equal((await ask('/tokens', oidc(), { own: true })).status, 403);
+  const sync = { job_workflow_ref: ref('kskill-sync-upstream.yml') };
+  assert.equal((await ask('/tokens', oidc(sync), { own: true })).status, 403);
   calls.length = 0;
-  const r = await ask('/tokens', oidc({ repository: 'owner/library-fork' }), { own: true });
+  const r = await ask('/tokens', oidc({ ...sync, repository: 'owner/library-fork' }), { own: true });
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { tokens: { owner: 'minted' } });
   assert.ok(calls.some(([, u]) => String(u).endsWith('/repos/owner/library-fork/installation')));
   assert.ok(!calls.some(([, u]) => String(u).includes('/app/installations?')), 'no other installation listed');
   assert.deepEqual(JSON.parse(calls.at(-1)[2]), { permissions: { contents: 'write' } });
-  assert.equal((await ask('/tokens', oidc({ repository: 'owner/runner' }), { own: true })).status, 200);
+  assert.equal((await ask('/tokens', oidc({ ...sync, repository: 'owner/runner' }), { own: true })).status, 200);
+});
+test('a workflow that runs the repository\'s own code gets the shared read-only token and nothing else', async () => {
+  for (const file of ['kskill-ci-node.yml', 'kskill-ci-flutter.yml', 'kskill-ci-python.yml', 'kskill-ci-infra.yml', 'kskill-ci-packages.yml', 'kskill-deliver-flutter.yml']) {
+    const job = { job_workflow_ref: ref(file) };
+    assert.equal((await ask('/token', oidc(job), { shared: true })).status, 200, file);
+    assert.equal((await ask('/token', oidc(job))).status, 403, `${file}, no permissions named`);
+    assert.equal((await ask('/token', oidc(job), { permissions: {} })).status, 403, `${file}, empty permissions`);
+    assert.equal((await ask('/token', oidc(job), { permissions: { contents: 'write' } })).status, 403, file);
+    assert.equal((await ask('/token', oidc(job), { repository: 'upstream/repo' })).status, 403, `${file}, the parent`);
+    assert.equal((await ask('/tokens', oidc({ ...job, repository: 'owner/runner' }))).status, 403, `${file}, across owners`);
+    assert.equal((await ask('/tokens', oidc({ ...job, repository: 'owner/library-fork' }), { own: true })).status, 403, `${file}, its owner`);
+  }
+});
+test('a workflow gets its own ceiling, also when it names no permissions', () => {
+  const wide = { ...policy, maxPermissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'write', checks: 'read', workflows: 'write' } };
+  const deploy = { ...claims, job_workflow_ref: ref('kskill-deploy.yml') };
+  assert.deepEqual(decide(deploy, {}, wide).permissions, { contents: 'write' });
+  assert.throws(() => decide(deploy, { permissions: { workflows: 'write' } }, wide), /workflows/);
+  assert.deepEqual(decide(deploy, {}, { ...wide, maxPermissions: { contents: 'read' } }).permissions, { contents: 'read' }, 'never above the policy');
+});
+test('a shared workflow the broker does not know is refused', async () => {
+  assert.equal((await ask('/token', oidc({ job_workflow_ref: ref('kskill-new.yml') }), { permissions: { contents: 'read' } })).status, 403);
+  assert.equal((await ask('/token', oidc({ job_workflow_ref: ref('constructor') }), { shared: true })).status, 403);
+});
+test('every shared workflow that asks the broker is known to it, and only those', () => {
+  const dir = new URL('../../../../.github/workflows/', import.meta.url);
+  const asks = readdirSync(dir).filter((f) => /^kskill-/.test(f) && /broker-url:|KSKILL_TOKEN_BROKER_URL: \$/.test(readFileSync(new URL(f, dir), 'utf8')));
+  assert.deepEqual(Object.keys(WORKFLOWS).sort(), asks.sort());
 });
 test('a key that is not PKCS#8 fails closed and says nothing of it', async () => {
   const r = await handle(new Request('https://b/token', { method: 'POST', headers: { authorization: `Bearer ${oidc()}` } }), { ...env, KSKILL_APP_PRIVATE_KEY: '-----BEGIN RSA PRIVATE KEY-----' }, fake, now);

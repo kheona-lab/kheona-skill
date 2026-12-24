@@ -28,6 +28,8 @@ module "token_broker" {
 
 `ownOwner` lists the repositories that may ask `POST /tokens {"own": true}`: one token for their own owner's installation, at most `contents: write`. A library fork uses it to send release notices to its own organisation's repositories (`docs/library-forks.md`). `acrossOwners` allows it too.
 
+`maxPermissions` is the policy's ceiling. Each shared workflow has its own below it (`WORKFLOWS` in `worker/index.mjs`), keyed by the file in the job's OIDC identity: the CI and delivery workflows get the `shared` token only, and a file not listed is refused. A new or renamed workflow that asks the broker is added there, and the Worker deployed, before the workflow is released.
+
 Leave `hostname` empty unless the zone lets GitHub's runners through. Many zones show datacenter traffic a bot challenge: the request ends in a 403 the Worker never sees. The workers.dev address has no such rules.
 
 Then store the key, converted to PKCS#8, once:
