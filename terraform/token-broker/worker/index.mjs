@@ -15,7 +15,7 @@
 //   "workflowRepositories": ["owner/kheona-skill"],   a token only for a job running one of these repositories' workflows
 //   "owners": ["owner"],                              repositories asking must belong to one of these
 //   "audience": "kskill-token-broker",
-//   "maxPermissions": {"contents": "write", ...},     the ceiling; a request is clamped to it
+//   "maxPermissions": {"contents": "write", ...},     the ceiling; WORKFLOWS below narrows it per workflow file
 //   "shared": {"owner": ["owner/library"]},           read-only repositories per asking owner
 //   "acrossOwners": ["owner/runner"]                  repositories allowed to ask POST /tokens
 //   "ownOwner": ["owner/library-fork"]                repositories allowed to ask POST /tokens {own: true}
@@ -23,6 +23,30 @@
 const ISSUER = 'https://token.actions.githubusercontent.com';
 const API = 'https://api.github.com';
 const LEVELS = { read: 1, write: 2, admin: 3 };
+
+// What each shared workflow may ask for, by the file the job runs from (its OIDC job_workflow_ref): the ceiling for
+// POST /token under policy.maxPermissions, and whether it may ask POST /tokens. A file absent here is refused. An empty
+// ceiling leaves only the read-only `shared` token: the CI and delivery files run the repository's own code and its
+// dependencies' in the job that holds the identity, so no write token may be reachable from them. A workflow that
+// starts asking the broker is added here first (the tests compare this list with the workflow files).
+const READ_ONLY = { permissions: {} };
+export const WORKFLOWS = {
+  'kskill-ci-flutter.yml': READ_ONLY,
+  'kskill-ci-infra.yml': READ_ONLY,
+  'kskill-ci-node.yml': READ_ONLY,
+  'kskill-ci-packages.yml': READ_ONLY,
+  'kskill-ci-python.yml': READ_ONLY,
+  'kskill-deliver-flutter.yml': READ_ONLY,
+  'kskill-claude.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read' } },
+  'kskill-deploy.yml': { permissions: { contents: 'write' } },
+  'kskill-guard.yml': { permissions: {}, tokens: true },
+  'kskill-inbox.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read', workflows: 'write' }, tokens: true },
+  'kskill-pr.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read', workflows: 'write' } },
+  'kskill-release-please.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'write', checks: 'read', workflows: 'write' }, tokens: true },
+  'kskill-renovate.yml': { permissions: {}, tokens: true },
+  'kskill-sync-upstream.yml': { permissions: {}, tokens: true },
+};
+const lower = (level, max) => (LEVELS[level] > LEVELS[max] ? max : level);
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
@@ -52,17 +76,31 @@ export function decide(claims, body, policy) {
   if (!(policy.owners || []).map((o) => o.toLowerCase()).includes(owner)) throw new Refused(403, 'owner not allowed');
   const runs = String(claims.job_workflow_ref || '').toLowerCase();
   if (!(policy.workflowRepositories || []).some((r) => runs.startsWith(`${r.toLowerCase()}/.github/workflows/`))) throw new Refused(403, 'not a shared workflow');
+  const file = runs.split('/.github/workflows/')[1].split('@')[0];
+  if (!Object.hasOwn(WORKFLOWS, file)) throw new Refused(403, `workflow ${file} not known to the broker`);
+  const workflow = WORKFLOWS[file];
+  if (body.tokens) {
+    if (!workflow.tokens) throw new Refused(403, `${file} may not work across repositories`);
+    return null;
+  }
   if (body.shared) {
     const repositories = policy.shared?.[owner] ?? policy.shared?.[claims.repository_owner] ?? [];
     if (!repositories.length) throw new Refused(403, 'nothing shared with this owner');
     return { repositories, permissions: { contents: 'read' } };
   }
-  const permissions = {};
-  for (const [k, v] of Object.entries(body.permissions || policy.maxPermissions || {})) {
+  // The workflow's ceiling, itself never above the policy's.
+  const ceiling = {};
+  for (const [k, v] of Object.entries(workflow.permissions)) {
     const max = policy.maxPermissions?.[k];
-    if (!max || !LEVELS[v]) throw new Refused(403, `permission ${k} not allowed`);
-    permissions[k] = LEVELS[v] > LEVELS[max] ? max : v;
+    if (LEVELS[max]) ceiling[k] = lower(v, max);
   }
+  const permissions = {};
+  for (const [k, v] of Object.entries(body.permissions || ceiling)) {
+    if (!ceiling[k] || !LEVELS[v]) throw new Refused(403, `permission ${k} not allowed`);
+    permissions[k] = lower(v, ceiling[k]);
+  }
+  // GitHub reads an empty set as "everything the App has".
+  if (!Object.keys(permissions).length) throw new Refused(403, `${file} may ask for the shared token only`);
   return { repositories: [body.repository || claims.repository], permissions, parentOf: body.repository && body.repository.toLowerCase() !== claims.repository.toLowerCase() ? claims.repository : null };
 }
 
@@ -100,7 +138,7 @@ export async function handle(request, env, fetchImpl = fetch, now = Math.floor(D
     const claims = await verifyOidc(bearer, policy.audience || 'kskill-token-broker', now, fetchImpl);
     const jwt = await appJwt(env, now);
     if (pathname === '/tokens') {
-      decide(claims, {}, { ...policy, maxPermissions: {} });
+      decide(claims, { tokens: true }, policy);
       const asked = await request.json().catch(() => ({}));
       if (asked?.own === true) {
         const allowed = [...(policy.ownOwner || []), ...(policy.acrossOwners || [])].map((r) => r.toLowerCase());
