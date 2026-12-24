@@ -86,7 +86,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     outputs:
       # A push whose tree a green PR run tested (kskill-tested-tree.sh): nothing more to run.
@@ -250,12 +250,14 @@ jobs:
             exit 1
           fi
 
-      # The npm cache keyed on both lockfiles: the lib's install fills it too.
+      # The npm cache keyed on both lockfiles: the lib's install fills it too. Not on a self-hosted runner: ~/.npm stays
+      # on its disk, and saving it again after each run cost more than it gave (and filled the 10 GB of cache).
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ${{ needs.setup.outputs.node_version_file }}
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: |
             package-lock.json
             ${{ needs.setup.outputs.lib_path }}/package-lock.json

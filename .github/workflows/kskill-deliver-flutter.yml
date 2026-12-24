@@ -116,7 +116,7 @@ jobs:
   config:
     name: Read the delivery settings
     if: github.event_name != 'pull_request' || inputs.dry_run
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 50     # the release check waits up to 45 min for Main on the commit before
     permissions:
       contents: read

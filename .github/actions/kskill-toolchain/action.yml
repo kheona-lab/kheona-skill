@@ -82,7 +82,8 @@ runs:
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version-file: ${{ steps.node.outputs.node_version_file }}
-        cache: npm
+        cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+        package-manager-cache: false
 
     - name: Install the Node dependencies
       if: steps.stack.outputs.stack == 'node'
@@ -109,7 +110,7 @@ runs:
       with:
         flutter-version: ${{ steps.flutter.outputs.version }}
         channel: ${{ steps.flutter.outputs.channel }}
-        cache: true
+        cache: ${{ runner.environment == 'github-hosted' }}
 
     - name: Install the Flutter dependencies
       if: steps.stack.outputs.stack == 'flutter'
