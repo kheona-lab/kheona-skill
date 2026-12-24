@@ -53,6 +53,7 @@ before running anything.**
 | Python | [stacks/python.md](stacks/python.md) |
 | Terraform / infra | [stacks/terraform.md](stacks/terraform.md) |
 | Static web / Cloudflare Workers | [stacks/static-web.md](stacks/static-web.md) |
+| Tauri desktop app (next to a Node project) | [stacks/tauri.md](stacks/tauri.md) |
 
 A stack with no file still gets audited with its idiomatic equivalents, and the pass writes its stack file.
 

@@ -93,7 +93,7 @@ fi
 emit node_version_file "$node_file"
 
 if [ "$mode" = ci ]; then
-  unknown "$ci" workflows.ci skip scripts env mongoDownload libPath runOnPush timeoutMinutes coveragePath
+  unknown "$ci" workflows.ci skip scripts env mongoDownload libPath runOnPush timeoutMinutes coveragePath privatePackages tauri
   checks=(build typecheck lint format importGraph deadCode test coverageCheck coverageReport docker libVersions)
   script_checks=(build typecheck lint format importGraph deadCode test coverageCheck)
   default_script() {
@@ -168,6 +168,22 @@ if [ "$mode" = ci ]; then
   timeout="$(get "$ci" timeoutMinutes number 30 workflows.ci)"
   int_in "$timeout" 5 360 workflows.ci.timeoutMinutes
   emit timeout "$timeout"
+
+  emit private_packages "$(get "$ci" privatePackages boolean false workflows.ci)"
+
+  # A Tauri app next to the Node project: its versions are pinned and locked, as Node's are.
+  tauri="$(get "$ci" tauri string '' workflows.ci)"
+  if [ -n "$tauri" ]; then
+    rel_path "$tauri" workflows.ci.tauri
+    tauri="${tauri%/}"
+    for f in tauri.conf.json Cargo.toml Cargo.lock rust-toolchain.toml; do
+      [ -f "$tauri/src-tauri/$f" ] || fail ".kheona.json: workflows.ci.tauri is '$tauri', and $tauri/src-tauri/$f is missing."
+    done
+    grep -qE '^channel *= *"[0-9]+\.[0-9]+\.[0-9]+"$' "$tauri/src-tauri/rust-toolchain.toml" \
+      || fail "$tauri/src-tauri/rust-toolchain.toml must name one exact version (channel = \"1.2.3\"), never stable."
+    echo "| \`tauri\` | true | $tauri: cargo fmt, clippy, test (a pull request: only when it changes a file there) |" >> "$summary"
+  fi
+  emit tauri "$tauri"
 
   # workflows.ci.runOnPush is retired, accepted and ignored: every push run of this gate is a called one (Main, the
   # production deploy), and skipping it there would deploy untested.
