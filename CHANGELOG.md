@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.26.3](https://github.com/kheona-lab/kheona-skill/compare/v2.26.2...v2.26.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ci:** no fork notice from a repository without forks ([#194](https://github.com/kheona-lab/kheona-skill/issues/194)) ([8de74d4](https://github.com/kheona-lab/kheona-skill/commit/8de74d40e9e08f56ef4fdba38f6402970440e656))
+
 ## [2.26.2](https://github.com/kheona-lab/kheona-skill/compare/v2.26.1...v2.26.2) (2026-12-24)
 
 
