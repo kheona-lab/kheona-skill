@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.26.1](https://github.com/kheona-lab/kheona-skill/compare/v2.26.0...v2.26.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ci:** library bumps keep the project's own tool majors, and iOS pins commit themselves ([#190](https://github.com/kheona-lab/kheona-skill/issues/190)) ([ad875f2](https://github.com/kheona-lab/kheona-skill/commit/ad875f22b2fa70dc9455bfb02751445cef865624))
+
 ## [2.26.0](https://github.com/kheona-lab/kheona-skill/compare/v2.25.1...v2.26.0) (2026-12-24)
 
 
