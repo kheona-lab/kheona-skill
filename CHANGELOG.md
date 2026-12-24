@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.25.1](https://github.com/kheona-lab/kheona-skill/compare/v2.25.0...v2.25.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **broker:** each shared workflow has its own token ceiling ([#183](https://github.com/kheona-lab/kheona-skill/issues/183)) ([1c0d91f](https://github.com/kheona-lab/kheona-skill/commit/1c0d91fe992efc3304a22602afd7b3f7e40b671a))
+* **deploy:** cron jobs move only after the rollouts pass ([#185](https://github.com/kheona-lab/kheona-skill/issues/185)) ([0c77316](https://github.com/kheona-lab/kheona-skill/commit/0c77316dbe6df81a7542f169567195d3fa1475fc))
+* **hooks:** findings reach Claude, and the repository checked is the command's ([#184](https://github.com/kheona-lab/kheona-skill/issues/184)) ([d3afca9](https://github.com/kheona-lab/kheona-skill/commit/d3afca931850d3fba01bae31122e351736b49fcc))
+* **renovate:** give Renovate its own base directory on persistent runners ([#182](https://github.com/kheona-lab/kheona-skill/issues/182)) ([20d6364](https://github.com/kheona-lab/kheona-skill/commit/20d63647f6927d57356060504c146a47258bdd1f))
+
+
+### Performance Improvements
+
+* **ci:** a runner label for the short jobs, no npm cache on self-hosted, bumps installed as the gate does ([#186](https://github.com/kheona-lab/kheona-skill/issues/186)) ([7775a69](https://github.com/kheona-lab/kheona-skill/commit/7775a69ee07431fe82ae5b56b5665eed4d7c4285))
+
 ## [2.25.0](https://github.com/kheona-lab/kheona-skill/compare/v2.24.2...v2.25.0) (2026-12-22)
 
 
