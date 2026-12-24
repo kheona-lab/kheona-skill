@@ -19,6 +19,14 @@ awk '/- name: Notify the forks/ { f = 1 } f && /run: \|/ { r = 1; next } r && /^
   "$HERE/.github/workflows/kskill-sync-upstream.yml" > "$T/notify.sh"
 [ -s "$T/notify.sh" ] || { echo "FAIL could not extract the Notify the forks script"; exit 1; }
 
+# No fork, no notice: every job or step that notifies the forks, or mints its tokens, asks for the fork count first.
+D=${WORKFLOWS:-$HERE/.github/workflows}
+gated() { ruby -ryaml -e 'j = YAML.load_file(ARGV[0])["jobs"][ARGV[1]]; t = ARGV[2] == "job" ? [j] : j["steps"].select { |s| ARGV[3..].include?(s["name"]) && !s["if"].to_s.include?("topic") }
+  puts t.map { |x| x["if"].to_s.include?("github.event.repository.forks_count > 0") }.join(" ")' "$@"; }
+check "a push notifies only when there is a fork" "$(gated "$D/kskill-sync-upstream.yml" notify job)" '^true$'
+check "a release notifies only when there is a fork" \
+  "$(gated "$D/kskill-release-please.yml" release step "Mint a token per owner" "Notify the forks of the release")" '^true true$'
+
 # Fake gh: the token in use is the owner GH_REPO names (as the kskill-app-tokens.mjs wrapper does), else the parent's.
 mkdir -p "$T/bin"
 cat > "$T/bin/gh" <<'GH'

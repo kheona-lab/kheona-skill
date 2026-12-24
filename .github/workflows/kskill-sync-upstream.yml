@@ -34,8 +34,9 @@ env:
 jobs:
   notify:
     name: Notify the forks
-    # Parent side: a push to main tells every fork right away.
-    if: ${{ !github.event.repository.fork }}
+    # Parent side: a push to main tells every fork right away. With no fork, nothing to tell: a repository the broker lets
+    # work for its own owner only would fail here on every push. The count includes private forks of any owner.
+    if: ${{ !github.event.repository.fork && github.event.repository.forks_count > 0 }}
     # In the job: a newer push supersedes the notice; the fork side below must never be cut mid-way (a tag pushed
     # whose notice was not sent would never be sent: the next run finds the tag there).
     concurrency:

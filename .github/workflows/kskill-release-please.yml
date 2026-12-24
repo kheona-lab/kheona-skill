@@ -304,14 +304,14 @@ jobs:
       # owners) leaves the forks unnotified with a warning; the release itself is done.
       - name: Mint a token per owner
         id: owners
-        if: ${{ !cancelled() && steps.release.outputs.releases_created == 'true' && steps.config.outputs.role == 'library' }}
+        if: ${{ !cancelled() && steps.release.outputs.releases_created == 'true' && steps.config.outputs.role == 'library' && github.event.repository.forks_count > 0 }}
         continue-on-error: true
         env:
           KSKILL_TOKEN_BROKER_URL: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
         run: node "$KSKILL_HOME/.github/scripts/kskill-app-tokens.mjs" "$RUNNER_TEMP/kskill-owners"
 
       - name: Notify the forks of the release
-        if: ${{ !cancelled() && steps.release.outputs.releases_created == 'true' && steps.config.outputs.role == 'library' }}
+        if: ${{ !cancelled() && steps.release.outputs.releases_created == 'true' && steps.config.outputs.role == 'library' && github.event.repository.forks_count > 0 }}
         env:
           SHA: ${{ github.sha }}
         run: |
