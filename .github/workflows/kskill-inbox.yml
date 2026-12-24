@@ -335,7 +335,7 @@ jobs:
             echo "Moves \`$LIB_PATH\` from \`$FROM\` to [\`$TAG\`](https://github.com/$LIB_REPO/releases/tag/$TAG) and aligns the packages shared with lib on its versions."
             echo
             if [ "$adapted" = "true" ]; then
-              echo "The release broke the build or tests; **Claude Code adapted this project** and they now pass. Review its changes."
+              echo "The release broke the build or tests; **Claude Code adapted this project** and they now pass. \`Kheona Skill · PR\` merges it once CI is green and Claude's review says OK to merge."
             elif [ "$passed" = "true" ]; then
               echo "\`npm ci && npm run build && $TEST\` **passed** in the job that opened this PR."
               if [ "$SAME_MAJOR" = "true" ]; then echo; echo "Same lib major: labelled \`automerge\`, merged by \`Kheona Skill · PR\` once CI and Claude's review pass it."; fi
