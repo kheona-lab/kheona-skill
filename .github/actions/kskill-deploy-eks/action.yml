@@ -312,16 +312,11 @@ runs:
               paused=""
             fi
           done
-          for c in $(jq -r '.cronjobs[]' <<< "$target"); do
-            echo "Setting cronjobs/$c in $ns to ${IMAGE#*@}"
-            [ "${#vars[@]}" = 0 ] || kubectl set env "cronjobs/$c" --containers="$c" "${vars[@]}" --namespace "$ns"
-            kubectl set image "cronjobs/$c" "$c=$IMAGE" --namespace "$ns"
-          done
         done < <(jq -c '.[]' <<< "$TARGETS")
 
     # `set image` returns once the API server accepts the spec; a version that crash-loops leaves the old
     # pods serving. Wait for every deployment, in parallel, and fail on timeout. Cron jobs have no rollout:
-    # their image is checked by the read-back below.
+    # they move after this, and their image is checked by the read-back below.
     - name: Wait for the rollouts
       shell: bash
       env:
@@ -342,6 +337,27 @@ runs:
           echo "::error::Rollout not ready within ${TIMEOUT}; the previous version may still be serving:$failed"
           exit 1
         fi
+
+    # Only once every deployment serves the new version: a version that does not start never reaches the cron jobs,
+    # which would otherwise keep running it after the failed deploy.
+    - name: Move the cron jobs
+      shell: bash
+      env:
+        IMAGE: ${{ steps.image.outputs.ref }}
+        TARGETS: ${{ inputs.targets }}
+        ENV_VAR: ${{ inputs.environment-variable }}
+        ENV_NAME: ${{ inputs.environment-name }}
+        APP_VERSION: ${{ inputs.app-version }}
+      run: |
+        set -euo pipefail
+        vars=()
+        [ -z "$APP_VERSION" ] || vars+=("APP_VERSION=$APP_VERSION")
+        [ -z "$ENV_VAR" ] || vars+=("${ENV_VAR}=${ENV_NAME}")
+        while read -r ns c; do
+          echo "Setting cronjobs/$c in $ns to ${IMAGE#*@}"
+          [ "${#vars[@]}" = 0 ] || kubectl set env "cronjobs/$c" --containers="$c" "${vars[@]}" --namespace "$ns"
+          kubectl set image "cronjobs/$c" "$c=$IMAGE" --namespace "$ns"
+        done < <(jq -r '.[] | .namespace as $ns | .cronjobs[] | "\($ns) \(.)"' <<< "$TARGETS")
 
     # report what the cluster runs, read back rather than echoed, and fail if it differs. The registry host
     # carries the AWS account id, so the summary shows repository:tag only.

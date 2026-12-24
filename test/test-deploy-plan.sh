@@ -77,5 +77,10 @@ check "awsRoleArn: this environment's role"                "$out" "^aws-role-arn
 out=$(plan role-prod "{\"workflows\":{\"cd\":{\"staging\":{$E,\"awsRoleArn\":\"$ROLE\"},\"prod\":{$E}}}}" prod)
 check "... not the other environment's"                    "$out" '^aws-role-arn=$'
 
+# The cron jobs move only once the rollouts passed: a version that does not start never reaches them.
+order=$(ruby -ryaml -e 'puts YAML.load_file(ARGV[0])["runs"]["steps"].map{|x| r=x["run"].to_s; r.include?("set image \"deployments/") ? "deployments" : r.include?("rollout status") ? "wait" : r.include?("set image \"cronjobs/") ? "cronjobs" : nil}.compact.join(" ")' \
+  "$HERE/.github/actions/kskill-deploy-eks/action.yml")
+check "the action: deployments, wait, then cron jobs" "$order" '^deployments wait cronjobs$'
+
 echo "$pass passed, $failn failed"
 [ "$failn" -eq 0 ]
