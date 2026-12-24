@@ -28,12 +28,12 @@ check "... in one flutter run" "$(grep -c '' "$T/log")" '^1$'
 check "... every shareable file in a bundle, once" "$(grep -oE "import 'a/t[0-9]_test" "$T/bundles" | sort | uniq -c | tr -s ' \n' ' ')" "^ 1 import 'a/t1_test 1 import 'a/t2_test 1 import 'a/t3_test 1 import 'a/t4_test 1 import 'a/t5_test $"
 for f in tagged golden async own/own; do check "... $f on its own" "$(cat "$T/log")" "test/${f}_test\.dart"; done
 check "... none of them in a bundle too" "$(grep -cE 'tagged|golden|async_|own' "$T/bundles")" '^0$'
-check "... no bundle left" "$(ls test | grep -c kskill_bundle)" '^0$'
+check "... no bundle left" "$(find test -name "kskill_bundle*" | wc -l | tr -d " ")" '^0$'
 out=$(run "1 0" 2)
 check "red together, green apart: passes, with a warning" "$out" '::warning::The tests pass file by file.*rc=0$'
 check "... the second run is the whole suite" "$(sed -n 2p "$T/log")" '^flutter test --concurrency=2$'
 check "red together and apart: fails" "$(run "1 1" 2)" 'rc=1$'
-check "... no bundle left" "$(ls test | grep -c kskill_bundle)" '^0$'
+check "... no bundle left" "$(find test -name "kskill_bundle*" | wc -l | tr -d " ")" '^0$'
 run "0" 2 --separate -- --coverage >/dev/null
 check "--separate: no bundle, the arguments passed on" "$(cat "$T/log")" '^flutter test --concurrency=2 --coverage$'
 run "0" 8 >/dev/null
