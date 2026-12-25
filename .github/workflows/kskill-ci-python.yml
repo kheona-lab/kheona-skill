@@ -13,7 +13,7 @@
 # deploy (`uses: ./.github/workflows/kskill-ci.yml`, which runs this file where the stack it reads is python, `needs:`); by hand.
 # Once per tree (kskill-tested-tree.sh): a push to the default branch (kskill-main.yml's call) or of a version tag on it
 # whose tree a green `Kheona Skill · PR` run tested, and release-please's version-only release PR (its base's tree),
-# stop after the configuration; a dispatch always runs in full.
+# stop after the configuration, the Docker image aside (no pull request builds it); a dispatch always runs in full.
 # It never pushes, publishes or deploys anything; it only reads. Secrets read: KSKILL_TOKEN_BROKER_URL (the automation App, repository check only).
 # Python version: read from .python-version, Pipfile [requires] or pyproject requires-python (never set here).
 # Tools (ruff, black, pylint, mypy, pip-audit, pytest-cov) come from the repository's locked dev packages,
@@ -76,7 +76,6 @@ jobs:
     timeout-minutes: 25
     outputs:
       docker: ${{ steps.read.outputs.docker }}
-      reused: ${{ steps.reuse.outputs.reused == 'true' }}
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -305,8 +304,9 @@ jobs:
   docker:
     name: Build the Docker image
     needs: check
+    # A reused tree too: the pull request that tested it built no image.
     if: >-
-      needs.check.outputs.docker == 'true' && needs.check.outputs.reused != 'true' &&
+      needs.check.outputs.docker == 'true' &&
       github.event_name != 'pull_request' && toJSON(inputs.image) != 'false'
     runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 20

@@ -9,7 +9,8 @@
 #      whose `workflows.cd.staging` is an object (its web build as an image); a library (`role: library`) and any
 #      other Flutter app deploy nothing (an app ships to the stores from a version tag, kskill-deliver.yml).
 #   1. CI: the stack's gate, `kskill-ci.yml`, called once. A green `Kheona Skill · PR` run of the same tree (a squash
-#      merge of an up-to-date PR) is reused: only its first job runs (kskill-tested-tree.sh).
+#      merge of an up-to-date PR) is reused: only its first job runs (kskill-tested-tree.sh), and the Docker
+#      image's build where no staging deploy follows.
 #   2. Staging, in a service or a Flutter app with web targets: `kskill-deploy.yml` (`gate: false`: it needs this run's CI), where `workflows.cd.staging`
 #      is set (skipped before any runner where the Actions variable KSKILL_CD_STAGING is "false"). With
 #      workflows.cd.target "custom", its outputs hand the deploy to the caller's `custom` job.

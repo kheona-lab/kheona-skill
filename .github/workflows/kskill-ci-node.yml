@@ -47,7 +47,7 @@
 #                                            its rust-toolchain.toml pins. Builds and signs nothing to hand out.
 # Once per tree (kskill-tested-tree.sh): a push to the default branch (kskill-main.yml's call) or of a version tag on it
 # whose tree a green `Kheona Skill · PR` run tested, and release-please's version-only release PR (its base's tree),
-# stop after the configuration; a dispatch always runs in full.
+# stop after the configuration, the Docker image aside (no pull request builds it); a dispatch always runs in full.
 # .kheona.json `phase` (kskill-phase.sh): "bootstrap" runs the tests that exist (no `test` script: none yet, not
 # a failure) and reports the coverage threshold without failing on it; "established" (the default) gates both. A run
 # on a version tag (the production deploy's gate) fails while the repository is in bootstrap.
@@ -432,8 +432,9 @@ jobs:
   docker:
     name: Build the Docker image
     needs: checks
+    # A reused tree too: the pull request that tested it built no image.
     if: >-
-      needs.checks.outputs.run == 'true' && needs.checks.outputs.run_docker == 'true' &&
+      needs.checks.outputs.run_docker == 'true' &&
       github.event_name != 'pull_request' && toJSON(inputs.image) != 'false'
     permissions:
       contents: read
