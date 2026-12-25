@@ -52,8 +52,9 @@ runs:
         if [ "$role" != library ]; then echo "A $role fork: its releases are a person's (no tag mirrored, no notice)."; exit 0; fi
 
         mint() { # [repository] [permissions] -> the token
+          # Its messages go to stderr, which the job log shows: a refusal says why (stdout is the token).
           local out; out=$(mktemp "$RUNNER_TEMP/kskill-token.XXXXXX")
-          GITHUB_OUTPUT=$out KSKILL_TOKEN_REPOSITORY="${1:-}" KSKILL_TOKEN_PERMISSIONS="${2:-}" bash "$scripts/kskill-token.sh" > /dev/null ||
+          GITHUB_OUTPUT=$out KSKILL_TOKEN_REPOSITORY="${1:-}" KSKILL_TOKEN_PERMISSIONS="${2:-}" bash "$scripts/kskill-token.sh" >&2 ||
             { rm -f "$out"; return 1; }
           sed -n 's/^token=//p' "$out"; rm -f "$out"
         }
