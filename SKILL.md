@@ -202,7 +202,8 @@ current version, with nothing hand-edited: `node scripts/kskill-callers.mjs chec
 - **K2.2 Deploy and publish jobs need the gate and never run from a pull request.** The gate runs once per tree: on a
   push to `main`, or of a version tag on `main`, it passes at once when a green PR run tested that exact tree
   (`.github/scripts/kskill-tested-tree.sh`), and runs in full otherwise; release-please's release PR, when it changes
-  only release notes and `version` lines, reuses the green run of its base's tree. Never skipped when unsure. The
+  only release notes and `version` lines, reuses the green run of its base's tree. Never skipped when unsure. A push to
+  `main` that no deploy follows still builds the Docker image, which no PR run builds. The
   tested tree is kept 3 days and coverage reports 1 day (artifact storage is billed per day kept): a tag pushed later
   runs the gate in full.
 - **K2.3 Signing and deploy credentials are inventoried**: where each lives, when it expires, how to regenerate it.
