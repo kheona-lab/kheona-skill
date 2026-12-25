@@ -21,7 +21,7 @@
 //   git-credential-kskill   the same for git over https://github.com/<owner>/...
 // Both commands run under bash 3.2 too (macOS).
 // In GitHub Actions every token is masked. --install (Actions only) also puts <dir>/bin first on the PATH of the next
-// steps, sets the git credential helper globally and exports KSKILL_APP_TOKENS=<dir>/tokens.json (kskill-repos.sh
+// steps, sets the git credential helper in the job's own global git configuration and exports KSKILL_APP_TOKENS=<dir>/tokens.json (kskill-repos.sh
 // lists from it); without it, a step uses them with PATH="<dir>/bin:$PATH" and KSKILL_APP_TOKENS itself.
 // Tokens last one hour: mint them in the step before the work, again before a long step. Prints owners only.
 import { chmodSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -121,6 +121,13 @@ printf 'username=x-access-token\\npassword=%s\\n' "$token"
 if (install && process.env.GITHUB_ACTIONS === 'true') {
   appendFileSync(process.env.GITHUB_PATH, `${join(dir, 'bin')}\n`);
   appendFileSync(process.env.GITHUB_ENV, `KSKILL_APP_TOKENS=${file}\n`);
+  // The job's own global git configuration, unless a step before set one (kskill-job-gitconfig.sh): two runner services
+  // on one machine must not overwrite each other's helper, nor leave one in ~/.gitconfig.
+  if (!process.env.GIT_CONFIG_GLOBAL) {
+    process.env.GIT_CONFIG_GLOBAL = join(dir, 'gitconfig');
+    writeFileSync(process.env.GIT_CONFIG_GLOBAL, '', { mode: 0o600 });
+    appendFileSync(process.env.GITHUB_ENV, `GIT_CONFIG_GLOBAL=${process.env.GIT_CONFIG_GLOBAL}\n`);
+  }
   const git = (...a) => execFileSync('git', ['config', '--global', ...a]);
   git('--replace-all', 'credential.https://github.com.helper', '');
   git('--add', 'credential.https://github.com.helper', join(dir, 'bin', 'git-credential-kskill'));

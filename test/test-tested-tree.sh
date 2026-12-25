@@ -24,7 +24,7 @@ jqx=.; path=""; args=("$@")
 for ((i = 1; i < ${#args[@]}; i++)); do case "${args[i]}" in --jq) jqx=${args[i+1]}; i=$((i+1)) ;; -*) ;; *) [ -n "$path" ] || path=${args[i]} ;; esac; done
 [ -f "$FAKE/down" ] && { echo "gh: HTTP 502" >&2; exit 1; }
 case "$path" in
-  */actions/artifacts\?name=*) f=artifacts.json ;;
+  */actions/caches\?key=kskill-tested-tree-*) f=caches.json ;;
   */actions/runs/*/jobs*) id=${path#*/runs/}; f=jobs-${id%%/*}.json ;;
   */actions/runs/*) f=run-${path##*/}.json ;;
   */compare/*) f=compare.json ;;
@@ -38,8 +38,8 @@ chmod +x "$T/bin/gh"
 FAKE="$T/fake"
 reset() { rm -rf "$FAKE"; mkdir -p "$FAKE"; }
 put() { printf '%s' "$2" > "$FAKE/$1"; }
-artifact() { put artifacts.json "{\"artifacts\":[$1]}"; }
-art() { echo "{\"name\":\"kskill-tested-tree-$TREE\",\"expired\":${2:-false},\"workflow_run\":{\"id\":$1}}"; }
+entry() { put caches.json "{\"actions_caches\":[$1]}"; }
+art() { echo "{\"key\":\"kskill-tested-tree-$TREE-$1${2:--1}\",\"ref\":\"refs/pull/7/merge\"}"; } # art <run id> [end of the key]
 run() { # run <id> [path] [event] [repo]
   put "run-$1.json" "{\"event\":\"${3:-pull_request}\",\"path\":\"${2:-.github/workflows/kskill-pr.yml}\",\"head_repository\":{\"full_name\":\"${4:-o/r}\"},\"html_url\":\"https://run/$1\",\"pull_requests\":[{\"number\":7}]}"
 }
@@ -50,11 +50,12 @@ find_() { (cd "${DIR:-$R}" && : > "$T/out" && env PATH="$T/bin:$PATH" FAKE="$FAK
   GITHUB_REF=refs/heads/main GITHUB_SHA="$(git -C "${DIR:-$R}" rev-parse HEAD)" DEFAULT_BRANCH=main GITHUB_OUTPUT="$T/out" \
   GITHUB_STEP_SUMMARY=/dev/null "$@" bash "$SCRIPT" find 2>&1; cat "$T/out"); }
 
-out=$(cd "$R" && : > "$T/out" && RUNNER_TEMP="$T" GITHUB_OUTPUT="$T/out" bash "$SCRIPT" record >/dev/null && cat "$T/out" "$T/kskill-tested-tree.txt")
+out=$(cd "$R" && : > "$T/out" && RUNNER_TEMP="$T" GITHUB_RUN_ID=42 GITHUB_RUN_ATTEMPT=2 GITHUB_OUTPUT="$T/out" bash "$SCRIPT" record >/dev/null && cat "$T/out" "$T/kskill-tested-tree.txt")
 check "record: the checked-out tree"                      "$out" "^tree=$TREE$"
-check "record: a file naming it, to upload"               "$out" "^tree $TREE$"
+check "record: the key names the tree and the run"         "$out" "^key=kskill-tested-tree-$TREE-42-2$"
+check "record: a file naming it, to save"                 "$out" "^tree $TREE$"
 
-reset; artifact "$(art 11)"; run 11; jobs 11 "$GREEN"
+reset; entry "$(art 11)"; run 11; jobs 11 "$GREEN"
 out=$(find_)
 check "a green PR run of this tree: reused"               "$out" '^reused=true$'
 check "... naming the run and the PR"                     "$out" '^run=https://run/11$'
@@ -63,42 +64,71 @@ check "... a merge job still running does not matter"     "$out" 'the rest of th
 check "a pull_request run never reuses"                   "$(find_ EVENT_NAME=pull_request)" '^reused=false$'
 check "a dispatch never reuses"                           "$(find_ EVENT_NAME=workflow_dispatch)" '^reused=false$'
 check "no default branch known: full"                     "$(find_ DEFAULT_BRANCH=)" '^reused=false$'
-reset; artifact ""
-check "no artifact for this tree: full"                   "$(find_)" 'no Kheona Skill · PR run tested tree'
-reset; artifact "$(art 11 true)"; run 11; jobs 11 "$GREEN"
-check "an expired artifact: full"                         "$(find_)" '^reused=false$'
-reset; artifact "$(art 11)"; run 11 .github/workflows/other.yml; jobs 11 "$GREEN"
-check "an artifact from another workflow: full"           "$(find_)" '^reused=false$'
-reset; artifact "$(art 11)"; run 11 .github/workflows/kskill-pr.yml pull_request someone/fork; jobs 11 "$GREEN"
+reset; entry ""
+check "no entry for this tree: full"                      "$(find_)" 'no Kheona Skill · PR run tested tree'
+reset; entry "$(art 11 -x)"; run 11; jobs 11 "$GREEN"
+check "an entry whose key names no run: full"                       "$(find_)" '^reused=false$'
+reset; entry "$(art 11)"; run 11 .github/workflows/other.yml; jobs 11 "$GREEN"
+check "an entry from another workflow: full"           "$(find_)" '^reused=false$'
+reset; entry "$(art 11)"; run 11 .github/workflows/kskill-pr.yml pull_request someone/fork; jobs 11 "$GREEN"
 check "a run from another repository: full"               "$(find_)" '^reused=false$'
-reset; artifact "$(art 11)"; run 11 .github/workflows/kskill-pr.yml push; jobs 11 "$GREEN"
+reset; entry "$(art 11)"; run 11 .github/workflows/kskill-pr.yml push; jobs 11 "$GREEN"
 check "a run that was not a pull_request: full"           "$(find_)" '^reused=false$'
-reset; artifact "$(art 11)"; run 11; jobs 11 "$(job 'CI / Read the configuration'),$(job 'CI / Check, build and test' completed '"failure"')"
+reset; entry "$(art 11)"; run 11; jobs 11 "$(job 'CI / Read the configuration'),$(job 'CI / Check, build and test' completed '"failure"')"
 check "a CI job failed: full"                             "$(find_)" '^reused=false$'
-reset; artifact "$(art 11)"; run 11; jobs 11 "$(job 'CI / Read the configuration'),$(job 'CI / Check, build and test' in_progress null)"
+reset; entry "$(art 11)"; run 11; jobs 11 "$(job 'CI / Read the configuration'),$(job 'CI / Check, build and test' in_progress null)"
 check "CI still running: full"                            "$(find_)" '^reused=false$'
-reset; artifact "$(art 11)"; run 11; jobs 11 "$(job 'CI / Read the configuration' completed '"skipped"')"
+reset; entry "$(art 11)"; run 11; jobs 11 "$(job 'CI / Read the configuration' completed '"skipped"')"
 check "CI all skipped (nothing ran): full"                "$(find_)" '^reused=false$'
-reset; artifact "$(art 11)"; run 11; jobs 11 "$(job 'Merge if eligible')"
+reset; entry "$(art 11)"; run 11; jobs 11 "$(job 'Merge if eligible')"
 check "no CI job in the run: full"                        "$(find_)" '^reused=false$'
-reset; artifact "$(art 11)"; run 11; jobs 11 "$(job 'CI / Check' completed '"cancelled"')"
+reset; entry "$(art 11)"; run 11; jobs 11 "$(job 'CI / Check' completed '"cancelled"')"
 check "a cancelled CI: full"                              "$(find_)" '^reused=false$'
-reset; artifact "$(art 11),$(art 12)"; run 11; jobs 11 "$(job 'CI / Check' completed '"failure"')"; run 12; jobs 12 "$GREEN"
+reset; entry "$(art 11),$(art 12)"; run 11; jobs 11 "$(job 'CI / Check' completed '"failure"')"; run 12; jobs 12 "$GREEN"
 check "a failed run and a green one: the green one"       "$(find_)" '^run=https://run/12$'
-reset; artifact "$(art 11)"; run 11; jobs 11 "$GREEN"; touch "$FAKE/down"
+reset; entry "$(art 11)"; run 11; jobs 11 "$GREEN"; touch "$FAKE/down"
 check "GitHub unreachable: full"                          "$(find_)" '^reused=false$'
 
 # A caller's job is `call`: GitHub names the called jobs `call / CI / ...`. The lookup reads them as CI jobs.
 CALLED="$(job 'call / Conventional title'),$(job 'call / CI / Read the stack'),$(job 'call / CI / flutter / Verify'),$(job 'call / CI / node' completed '"skipped"'),$(job 'call / Merge if eligible' in_progress null)"
-reset; artifact "$(art 11)"; run 11; jobs 11 "$CALLED"
+reset; entry "$(art 11)"; run 11; jobs 11 "$CALLED"
 check "a caller's call / CI / jobs, green: reused"        "$(find_)" '^reused=true$'
-reset; artifact "$(art 11)"; run 11; jobs 11 "$(job 'call / CI / Read the stack'),$(job 'call / CI / flutter / Verify' completed '"failure"')"
+reset; entry "$(art 11)"; run 11; jobs 11 "$(job 'call / CI / Read the stack'),$(job 'call / CI / flutter / Verify' completed '"failure"')"
 check "a caller's call / CI / job failed: full"           "$(find_)" '^reused=false$'
-reset; artifact "$(art 11)"; run 11; jobs 11 "$(job 'call / Conventional title'),$(job 'call / Merge if eligible')"
+reset; entry "$(art 11)"; run 11; jobs 11 "$(job 'call / Conventional title'),$(job 'call / Merge if eligible')"
 check "a caller's run with no CI job: full"               "$(find_)" '^reused=false$'
 
+# A fork: its sync looks the tree up in the parent and records it; the push it makes reuses that record.
+parent_() { (cd "$R" && : > "$T/out" && env PATH="$T/bin:$PATH" FAKE="$FAKE" GH_TOKEN=x GH_REPO=o/r RUNNER_TEMP="$T" GITHUB_OUTPUT="$T/out" \
+  GITHUB_STEP_SUMMARY=/dev/null bash "$SCRIPT" parent "${1:-HEAD}" 2>&1; cat "$T/out"); }
+reset; entry "$(art 11)"; run 11; jobs 11 "$CALLED"
+out=$(parent_)
+check "parent: a green PR run there: reused"              "$out" '^reused=true$'
+check "... with the tree to save"                         "$out" "^tree=$TREE$"
+check "... and its file"                                  "$out" '^file=.*kskill-tested-tree.txt$'
+jobs 11 "$(job 'call / CI / Check' completed '"failure"')"; out=$(parent_)
+check "parent: its CI failed: not reused"                 "$out" '^reused=false$'
+check "... no tree to save"                             "$out" '^tree=' absent
+check "parent: an unknown ref: not reused"                "$(parent_ refs/remotes/upstream/none)" '^reused=false$'
+reset; entry ""
+check "parent: tree never tested there: not reused"       "$(parent_)" '^reused=false$'
+SYNC="$(job 'call / Read the stack' completed '"skipped"'),$(job 'call / Merge the parent into the sync branch' in_progress null)"
+sync() { put run-11.json "{\"event\":\"${1:-repository_dispatch}\",\"path\":\".github/workflows/kskill-inbox.yml\",\"head_branch\":\"${2:-main}\",\"head_repository\":{\"full_name\":\"${3:-o/r}\"},\"html_url\":\"https://run/11\",\"pull_requests\":[]}"; }
+reset; entry "$(art 11)"; sync; jobs 11 "$SYNC"
+check "the fork's push, recorded by its sync: reused"     "$(find_)" '^reused=true$'
+check "... never for a version tag"                       "$(put compare.json '{"status":"identical"}'; find_ GITHUB_REF=refs/tags/v1.2.3)" '^reused=false$'
+check "... never for a pull request"                      "$(find_ EVENT_NAME=pull_request)" '^reused=false$'
+sync workflow_dispatch feature
+check "a sync run from another branch: full"              "$(find_)" '^reused=false$'
+sync repository_dispatch main someone/else
+check "a sync run of another repository: full"            "$(find_)" '^reused=false$'
+sync pull_request
+check "an inbox run of another event: full"               "$(find_)" '^reused=false$'
+sync; jobs 11 "$(job 'call / Bump lib'),$(job 'call / Merge the parent into the sync branch' completed '"skipped"')"
+check "an inbox run that synced nothing: full"            "$(find_)" '^reused=false$'
+
 # A version tag: its tree, when the tagged commit is on the default branch.
-reset; artifact "$(art 11)"; run 11; jobs 11 "$CALLED"; put compare.json '{"status":"behind"}'
+reset; entry "$(art 11)"; run 11; jobs 11 "$CALLED"; put compare.json '{"status":"behind"}'
 check "a version tag on main, tree tested: reused"        "$(find_ GITHUB_REF=refs/tags/v1.2.3)" '^reused=true$'
 put compare.json '{"status":"identical"}'
 check "... the tag at main's tip too"                     "$(find_ GITHUB_REF=refs/tags/v1.2.3)" '^reused=true$'
@@ -118,7 +148,7 @@ git -C "$M" checkout -q --detach "$BASE"; git -C "$M" -c user.name=t -c user.ema
 patch() { printf '%s' "$1" | jq -Rs .; }
 VERSIONS="{\"files\":[{\"filename\":\"CHANGELOG.md\",\"patch\":\"+## 1.0.1\"},{\"filename\":\".release-please-manifest.json\",\"patch\":$(patch $'-  ".": "1.0.0"\n+  ".": "1.0.1"')},{\"filename\":\"pubspec.yaml\",\"patch\":$(patch $'@@ -1,2 +1,2 @@\n name: app\n-version: 1.0.0+1\n+version: 1.0.1+2')},{\"filename\":\"package-lock.json\",\"patch\":$(patch $'-  "version": "1.0.0",\n+  "version": "1.0.1",')}]}"
 pr() { DIR="$M" find_ EVENT_NAME=pull_request GITHUB_REF=refs/pull/9/merge BASE="$BASE" HEAD_REF=release-please--branches--main "$@"; }
-reset; artifact "$(art 11)"; run 11; jobs 11 "$CALLED"; put compare.json "$VERSIONS"; put "commit-$BASE.json" "{\"tree\":{\"sha\":\"$BASETREE\"}}"
+reset; entry "$(art 11)"; run 11; jobs 11 "$CALLED"; put compare.json "$VERSIONS"; put "commit-$BASE.json" "{\"tree\":{\"sha\":\"$BASETREE\"}}"
 out=$(pr)
 check "a version-only release PR: its base's run reused"  "$out" '^reused=true$'
 check "... saying it reused the base's tree"              "$out" "base's tree .*$BASETREE"
@@ -130,9 +160,9 @@ put compare.json '{"files":[{"filename":"lib/main.dart","patch":"+void main() {}
 check "a release PR touching code: full"                  "$(pr)" '^reused=false$'
 put compare.json '{"files":[]}'
 check "a release PR listing no file: full"                "$(pr)" '^reused=false$'
-put compare.json "$VERSIONS"; artifact ""
+put compare.json "$VERSIONS"; entry ""
 check "a release PR whose base was never tested: full"    "$(pr)" '^reused=false$'
-reset; put compare.json "$VERSIONS"; artifact "$(art 11)"; run 11; jobs 11 "$CALLED"
+reset; put compare.json "$VERSIONS"; entry "$(art 11)"; run 11; jobs 11 "$CALLED"
 check "a release PR, base tree unreadable: full"          "$(pr)" '^reused=false$'
 
 # kskill-pr-files.sh: the classification on its own.

@@ -3,9 +3,10 @@
 # shellcheck shell=bash
 # The gate runs once per tree: a run whose tree a green `Kheona Skill · PR` run already tested skips the rest of
 # its CI. Run by every kskill-ci-* copy's first job, from the repository root.
-#   record  (a pull_request run): writes tree=<the checked-out tree> and file=<a small file naming it> to
-#           $GITHUB_OUTPUT; the job uploads that file as the artifact `kskill-tested-tree-<tree>` (the PR run's checkout
-#           is the PR merged into its base: the tree it tests).
+#   record  (a pull_request run): writes tree=<the checked-out tree>, file=<a small file naming it> and
+#           key=kskill-tested-tree-<tree>-<run id>-<attempt> to $GITHUB_OUTPUT; the job saves that file under that key in
+#           the Actions cache (free per repository; the artifact quota is the organisation's, and once reached it stored
+#           nothing). Only the key is ever read. The PR run's checkout is the PR merged into its base: the tree it tests.
 #   find    (every run): writes reused=true|false, and with true run=<url> and pr=<number>. Reuses only when every
 #           condition holds, else runs the gate in full ("never skip when unsure"). The tree looked up:
 #           - a push (a called run's event is its caller's) to the default branch: the checked-out tree;
@@ -15,36 +16,46 @@
 #             BASE and whose files are release notes and `version` lines only (kskill-pr-files.sh): BASE's tree. The
 #             rest of the release PR is the default branch, already tested; a version bump changes no behaviour;
 #           - anything else (a dispatch, another branch, another PR): none, the gate runs.
-#           Then: an unexpired artifact of that name belongs to a `pull_request` run of .github/workflows/kskill-pr.yml
+#           Then, in a fork's push to its default branch: the entry may also come from the sync that pushed it (`parent`
+#           below), a run of .github/workflows/kskill-inbox.yml on the default branch with its sync job. Otherwise:
+#           an entry of that tree names a `pull_request` run of .github/workflows/kskill-pr.yml
 #           from this repository, and that run's CI jobs (`CI / ...`, `call / CI / ...` as a caller's `call` job
 #           names them) are all completed, each success or skipped, one at least a success. Any API error: the gate runs.
+#   parent <ref>  (a fork's upstream sync, before it pushes the parent's commits): the same lookup in the PARENT, with
+#           GH_REPO the parent and GH_TOKEN one that reads its actions, for <ref>'s tree; reused=true comes with tree=,
+#           file= and key= as `record` writes them, and the sync saves them: the same commit is not tested once per fork.
 # A squash merge of an up-to-date PR has the tree its PR run tested; a PR behind its base does not, and runs in full.
 # Env (find): GH_TOKEN (actions: read, contents: read), GH_REPO, EVENT_NAME, GITHUB_REF, GITHUB_SHA, DEFAULT_BRANCH;
 # for a pull_request, BASE (the base commit) and HEAD_REF (the head branch) too (the PR head is the merge's 2nd parent). Never writes to GitHub.
 set -uo pipefail
 
-mode=${1:?usage: kskill-tested-tree.sh record|find}
+mode=${1:?usage: kskill-tested-tree.sh record|find|parent <ref>}
 out=${GITHUB_OUTPUT:-/dev/stdout}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
-tree=$(git rev-parse 'HEAD^{tree}' 2>/dev/null) || tree=""
+ref=HEAD; [ "$mode" != parent ] || ref=${2:?usage: kskill-tested-tree.sh parent <ref>}
+tree=$(git rev-parse "$ref^{tree}" 2>/dev/null) || tree=""
+record() { # the file that names a tested tree and the cache key to save it under
+  local file="${RUNNER_TEMP:-/tmp}/kskill-tested-tree.txt"
+  printf 'tree %s\ncommit %s\n' "$tree" "$(git rev-parse "$ref")" > "$file"
+  { echo "tree=$tree"; echo "file=$file"; echo "key=kskill-tested-tree-$tree-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-1}"; } >> "$out"
+}
 
 if [ "$mode" = record ]; then
   [ -n "$tree" ] || { echo "::error::No checked-out tree to record."; exit 1; }
-  file="${RUNNER_TEMP:-/tmp}/kskill-tested-tree.txt"
-  printf 'tree %s\ncommit %s\n' "$tree" "$(git rev-parse HEAD)" > "$file"
-  { echo "tree=$tree"; echo "file=$file"; } >> "$out"
-  echo "Tested tree $tree (artifact kskill-tested-tree-$tree)."
+  record
+  echo "Tested tree $tree."
   exit 0
 fi
-[ "$mode" = find ] || { echo "::error::usage: kskill-tested-tree.sh record|find" >&2; exit 64; }
+[ "$mode" = find ] || [ "$mode" = parent ] || { echo "::error::usage: kskill-tested-tree.sh record|find|parent <ref>" >&2; exit 64; }
 
 full() { echo "The gate runs in full: $1."; echo "reused=false" >> "$out"; exit 0; }
 [ -n "$tree" ] || full "no checked-out tree"
-lookup=$tree; what="this tree"
-case "${EVENT_NAME:-}" in
+lookup=$tree; what="this tree"; sync=false
+case "$([ "$mode" = parent ] && echo parent || echo "${EVENT_NAME:-}")" in
+  parent) ;;
   push)
     [ -n "${DEFAULT_BRANCH:-}" ] || full "no default branch known"
-    if [ "${GITHUB_REF:-}" = "refs/heads/$DEFAULT_BRANCH" ]; then :
+    if [ "${GITHUB_REF:-}" = "refs/heads/$DEFAULT_BRANCH" ]; then sync=true
     elif [[ "${GITHUB_REF:-}" =~ ^refs/tags/v[0-9] ]]; then
       [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || full "no tagged commit known"
       status=$(gh api "repos/$GH_REPO/compare/$DEFAULT_BRANCH...$GITHUB_SHA" --jq .status 2>/dev/null) ||
@@ -71,14 +82,24 @@ case "${EVENT_NAME:-}" in
     what="its base's tree (the release PR changes release notes and versions only)" ;;
   *) full "a ${EVENT_NAME:-?} run never reuses a PR run" ;;
 esac
-ids=$(gh api "repos/$GH_REPO/actions/artifacts?name=kskill-tested-tree-$lookup&per_page=30" \
-  --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | unique | reverse | .[]' 2>/dev/null) ||
-  full "the artifacts are unreadable"
+ids=$(gh api "repos/$GH_REPO/actions/caches?key=kskill-tested-tree-$lookup-&per_page=30" \
+  --jq '[.actions_caches[].key | capture("^kskill-tested-tree-[0-9a-f]{40}-(?<id>[0-9]+)-[0-9]+$").id | tonumber] | unique | reverse | .[]' 2>/dev/null) ||
+  full "the caches are unreadable"
 [ -n "$ids" ] || full "no Kheona Skill · PR run tested tree $lookup"
 for id in $ids; do
   [[ "$id" =~ ^[0-9]+$ ]] || continue
   run=$(gh api "repos/$GH_REPO/actions/runs/$id" \
-    --jq '{event, path, repo: .head_repository.full_name, url: .html_url, pr: (.pull_requests[0].number // "")}' 2>/dev/null) || continue
+    --jq '{event, path, repo: .head_repository.full_name, branch: .head_branch, url: .html_url, pr: (.pull_requests[0].number // "")}' 2>/dev/null) || continue
+  # The parent's result, recorded by this fork's own sync just before its push.
+  if [ "$sync" = true ] && jq -e --arg r "$GH_REPO" --arg b "$DEFAULT_BRANCH" '.path == ".github/workflows/kskill-inbox.yml"
+      and (.event == "repository_dispatch" or .event == "workflow_dispatch") and .repo == $r and .branch == $b' <<<"$run" >/dev/null; then
+    gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
+      --jq 'any(.jobs[]; (.name | test("^([^/]+ / )?Merge the parent into the sync branch$")) and .conclusion != "skipped")' 2>/dev/null | grep -qx true || continue
+    url=$(jq -r .url <<<"$run")
+    { echo "reused=true"; echo "run=$url"; echo "pr="; } >> "$out"
+    echo "Reused: the parent's CI passed this very tree ($lookup), as the sync $url recorded: the rest of this gate is skipped." | tee -a "$summary"
+    exit 0
+  fi
   [ "$(jq -r .event <<<"$run")" = pull_request ] || continue
   [ "$(jq -r .path <<<"$run")" = .github/workflows/kskill-pr.yml ] || continue
   [ "$(jq -r .repo <<<"$run")" = "$GH_REPO" ] || continue
@@ -89,6 +110,7 @@ for id in $ids; do
   [ "$ci" = green ] || continue
   url=$(jq -r .url <<<"$run"); pr=$(jq -r .pr <<<"$run")
   { echo "reused=true"; echo "run=$url"; echo "pr=$pr"; } >> "$out"
+  if [ "$mode" = parent ]; then record; echo "The parent's $url passed CI on this tree ($lookup)."; exit 0; fi
   from="Kheona Skill · PR run $url"; [ -z "$pr" ] || from="$from (PR #$pr)"
   echo "Reused: $from passed CI on $what ($lookup): the rest of this gate is skipped." | tee -a "$summary"
   exit 0
