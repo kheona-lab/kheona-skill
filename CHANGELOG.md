@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.26.4](https://github.com/kheona-lab/kheona-skill/compare/v2.26.3...v2.26.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **broker:** a library fork may mirror its parent's release tags ([#197](https://github.com/kheona-lab/kheona-skill/issues/197)) ([346f5c2](https://github.com/kheona-lab/kheona-skill/commit/346f5c29855bf97ebc8d2349b9b4dda282cc1d2a))
+
 ## [2.26.3](https://github.com/kheona-lab/kheona-skill/compare/v2.26.2...v2.26.3) (2026-12-24)
 
 
