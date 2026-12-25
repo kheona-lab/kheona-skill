@@ -96,6 +96,14 @@ test('a workflow that runs the repository\'s own code gets the shared read-only 
     assert.equal((await ask('/tokens', oidc({ ...job, repository: 'owner/library-fork' }), { own: true })).status, 403, `${file}, its owner`);
   }
 });
+test("a library fork's release step gets its tag-push token and its parent's read token", async () => {
+  const sync = { job_workflow_ref: ref('kskill-sync-upstream.yml') };
+  calls.length = 0;
+  assert.equal((await ask('/token', oidc(sync))).status, 200, 'no permissions named: the ceiling');
+  assert.deepEqual(JSON.parse(calls.at(-1)[2]), { repositories: ['repo'], permissions: { contents: 'write' } });
+  assert.equal((await ask('/token', oidc(sync), { repository: 'upstream/repo', permissions: { contents: 'read' } })).status, 200, 'the parent');
+  assert.equal((await ask('/token', oidc(sync), { permissions: { pull_requests: 'write' } })).status, 403);
+});
 test('a workflow gets its own ceiling, also when it names no permissions', () => {
   const wide = { ...policy, maxPermissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'write', checks: 'read', workflows: 'write' } };
   const deploy = { ...claims, job_workflow_ref: ref('kskill-deploy.yml') };

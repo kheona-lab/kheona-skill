@@ -44,7 +44,8 @@ export const WORKFLOWS = {
   'kskill-pr.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read', workflows: 'write' } },
   'kskill-release-please.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'write', checks: 'read', workflows: 'write' }, tokens: true },
   'kskill-renovate.yml': { permissions: {}, tokens: true },
-  'kskill-sync-upstream.yml': { permissions: {}, tokens: true },
+  // A library fork's release step pushes the parent's tags (contents write) and reads the parent (contents read).
+  'kskill-sync-upstream.yml': { permissions: { contents: 'write' }, tokens: true },
 };
 const lower = (level, max) => (LEVELS[level] > LEVELS[max] ? max : level);
 
