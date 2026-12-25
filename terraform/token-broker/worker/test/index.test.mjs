@@ -103,6 +103,13 @@ test('a workflow gets its own ceiling, also when it names no permissions', () =>
   assert.throws(() => decide(deploy, { permissions: { workflows: 'write' } }, wide), /workflows/);
   assert.deepEqual(decide(deploy, {}, { ...wide, maxPermissions: { contents: 'read' } }).permissions, { contents: 'read' }, 'never above the policy');
 });
+test('a library fork mirrors its parent\'s release tags: write on itself, read on the parent', async () => {
+  const wide = { ...policy, maxPermissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'write', checks: 'read', workflows: 'write' } };
+  const sync = { ...claims, job_workflow_ref: ref('kskill-sync-upstream.yml') };
+  assert.deepEqual(decide(sync, {}, wide).permissions, { contents: 'write', workflows: 'write' });
+  assert.deepEqual(decide(sync, { repository: 'upstream/repo', permissions: { contents: 'read' } }, wide).permissions, { contents: 'read' });
+  assert.throws(() => decide(sync, { permissions: { pull_requests: 'write' } }, wide), /pull_requests/);
+});
 test('a shared workflow the broker does not know is refused', async () => {
   assert.equal((await ask('/token', oidc({ job_workflow_ref: ref('kskill-new.yml') }), { permissions: { contents: 'read' } })).status, 403);
   assert.equal((await ask('/token', oidc({ job_workflow_ref: ref('constructor') }), { shared: true })).status, 403);

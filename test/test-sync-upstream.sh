@@ -69,5 +69,16 @@ put parentorg/installation_repositories.json '{"repositories":[]}'
 out=$(run)
 check "no fork anywhere: said so, nothing sent"           "$out$(cat "$FAKE/dispatched" 2>/dev/null)" '^No fork to notify\.$|No fork to notify\.'
 
+# The fork's release step: a refused token fails the step and says why, and the token alone reaches stdout.
+mint=$(sed -n '/^ *mint() {/,/^ *}$/p' "$HERE/.github/actions/kskill-fork-release/action.yml")
+mkdir -p "$T/scripts" "$T/tmp"
+printf 'echo "::error::The token broker refused: HTTP 403 not allowed"\nexit 1\n' > "$T/scripts/kskill-token.sh"
+out=$(scripts="$T/scripts" RUNNER_TEMP="$T/tmp" bash -c "set -euo pipefail; $mint"$'\n''app=$(mint); echo reached' 2>&1) && rc=0 || rc=$?
+check "a refused token stops the fork's release step"     "$rc" '^1$'
+check "and the log says why"                              "$out" 'The token broker refused: HTTP 403'
+printf 'echo "::add-mask::abc"\necho "token=abc" >> "$GITHUB_OUTPUT"\n' > "$T/scripts/kskill-token.sh"
+out=$(scripts="$T/scripts" RUNNER_TEMP="$T/tmp" bash -c "set -euo pipefail; $mint"$'\n''app=$(mint); echo "[$app]"' 2>/dev/null)
+check "a minted token comes back alone"                   "$out" '^\[abc\]$'
+
 echo "$pass passed, $failn failed"
 [ "$failn" -eq 0 ]
