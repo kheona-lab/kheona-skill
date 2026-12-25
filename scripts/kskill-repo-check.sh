@@ -102,7 +102,9 @@ JOBS=()
 if [ -n "$stack" ]; then
   fork=${KSKILL_FORK:-false}
   # The library by any URL form, a relative one included, or this organisation's fork of it (kskill-gitmodules.sh).
-  [ "$fork" != true ] && uses_lib && JOBS+=(bump-lib)
+  # Or package.json names it by its commit (kskill-lib-package.sh).
+  [ "$fork" != true ] && [ -n "${KSKILL_LIB_REPO:-}" ] &&
+    { uses_lib || bash "$SKILL/.github/scripts/kskill-lib-package.sh" uses "$KSKILL_LIB_REPO"; } && JOBS+=(bump-lib)
   [ "$fork" = true ] && JOBS+=(sync-upstream)
   [ -n "${KSKILL_SENTRY_PROJECT:-}" ] && JOBS+=(sentry-triage)
   [ "$stack" = node ] && [ -n "$(cfg .workflows.mutation)" ] && JOBS+=(mutation)

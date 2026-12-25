@@ -82,7 +82,7 @@ check "... after the plan, started by the library's release notice" "$job:$plan"
 check "... for a Flutter repository only"            "$job" "needs.bump-lib-plan.outputs.stack == 'flutter'"
 check "... never in a fork"                          "$job" '!github.event.repository.fork'
 check "... analyze and test before the PR"           "$job" 'flutter analyze.*flutter test|flutter test'
-check "the Node bump job skips a Flutter repository" "$(awk '/^  bump-lib:$/ { f = 1; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox.yml" | grep -c "needs.bump-lib-plan.outputs.stack != 'flutter'")" '^1$'
+check "the Node bump job skips a Flutter repository" "$(awk '/^  bump-lib:$/ { f = 1; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox.yml" | grep -c "needs.bump-lib-plan.outputs.stack != 'flutter' && needs.bump-lib-plan.outputs.package != 'true'")" '^1$'
 rp=$(cat "$W/kskill-release-please.yml")
 check "release-please: every released tag, a component's included" "$rp" "paths_released"
 check "... the notice names the released repository" "$rp" 'LIBRARY="\$GITHUB_REPOSITORY" bash "\$KSKILL_HOME/\.github/scripts/kskill-notify-release\.sh"'
