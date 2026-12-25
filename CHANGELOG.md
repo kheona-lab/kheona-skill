@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.27.2](https://github.com/kheona-lab/kheona-skill/compare/v2.27.1...v2.27.2) (2026-12-25)
+
+
+### Performance Improvements
+
+* **ci:** tested code is never tested again, and short jobs wait behind no test suite ([#203](https://github.com/kheona-lab/kheona-skill/issues/203)) ([9351b49](https://github.com/kheona-lab/kheona-skill/commit/9351b495067b75d78820bf4bbe9626806612fa8e)), refs [#171](https://github.com/kheona-lab/kheona-skill/issues/171)
+
 ## [2.27.1](https://github.com/kheona-lab/kheona-skill/compare/v2.27.0...v2.27.1) (2026-12-25)
 
 
