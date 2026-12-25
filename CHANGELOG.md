@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.27.0](https://github.com/kheona-lab/kheona-skill/compare/v2.26.4...v2.27.0) (2026-12-25)
+
+
+### Features
+
+* **inbox:** a library named in package.json is bumped on its release too ([#199](https://github.com/kheona-lab/kheona-skill/issues/199)) ([6b7e8ef](https://github.com/kheona-lab/kheona-skill/commit/6b7e8efd94325872034eeebf50c7a175fc32f673))
+
 ## [2.26.4](https://github.com/kheona-lab/kheona-skill/compare/v2.26.3...v2.26.4) (2026-12-25)
 
 
