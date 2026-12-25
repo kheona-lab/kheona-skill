@@ -216,7 +216,7 @@ jobs:
         startsWith(github.head_ref, 'chore/refresh-') ||
         startsWith(github.head_ref, 'chore/sync-upstream')
       )
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -421,7 +421,7 @@ jobs:
     name: Commit the rebuilt dist
     needs: dist-build
     if: needs.dist-build.outputs.changed == 'true'
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read

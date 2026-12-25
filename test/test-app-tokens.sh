@@ -54,5 +54,19 @@ out=$(run --self); rc=$?
 check "--self, a parent of the same owner: one token, a warning" "$rc $(cat "$T/d/tokens.json")" '^0 \{"org":"tok-self"\}$'
 check "... the warning" "$out" 'has this repository.s owner'
 
+# --install: two runner services on one machine, one HOME: each job keeps its own helper, ~/.gitconfig is left alone.
+mkdir -p "$T/home"
+install_() { : > "$T/env$1"; : > "$T/path$1"
+  env -u GIT_CONFIG_GLOBAL HOME="$T/home" GITHUB_ACTIONS=true GITHUB_ENV="$T/env$1" GITHUB_PATH="$T/path$1" \
+    KSKILL_TOKEN_BROKER_URL="http://127.0.0.1:$P/broker" ACTIONS_ID_TOKEN_REQUEST_URL="http://127.0.0.1:$P/oidc?a=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN=t \
+    KSKILL_GITHUB_API="http://127.0.0.1:$P/api" GITHUB_REPOSITORY=Org/app "${@:2}" node "$HERE/.github/scripts/kskill-app-tokens.mjs" "$T/job$1" --own --install >/dev/null 2>&1; }
+helper() { env "$(grep '^GIT_CONFIG_GLOBAL=' "$T/env$1")" HOME="$T/home" git config --global --get-all credential.https://github.com.helper | tail -1; }
+install_ 1; install_ 2
+check "--install, job 1 keeps its helper after job 2" "$(helper 1)" '/job1/bin/git-credential-kskill$'
+check "... and job 2 has its own" "$(helper 2)" '/job2/bin/git-credential-kskill$'
+check "... nothing in ~/.gitconfig" "$([ -e "$T/home/.gitconfig" ] && echo there || echo absent)" '^absent$'
+: > "$T/given"; install_ 3 GIT_CONFIG_GLOBAL="$T/given"
+check "... a file an earlier step chose is kept" "$(grep -c git-credential-kskill "$T/given") $(grep -c GIT_CONFIG_GLOBAL "$T/env3")" '^1 0$'
+
 echo "app-tokens: $pass passed, $failed failed"
 [ "$failed" = 0 ]

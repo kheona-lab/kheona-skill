@@ -77,7 +77,7 @@ jobs:
   bump-lib-plan:
     name: Read the stack
     if: (inputs.job == 'bump-lib' || github.event.action == 'lib-released') && (!github.event.repository.fork)
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -737,7 +737,7 @@ jobs:
     name: Merge the parent into the sync branch
     # Fork side: the parent's signal or a manual run (a person's, or the doctor's); never the fork's own pushes.
     if: (inputs.job == 'sync-upstream' || github.event.action == 'upstream-updated') && (github.event.repository.fork && github.event_name != 'push')
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     concurrency:
       group: kskill-sync-upstream-${{ github.event_name == 'push' && 'notify' || 'sync' }}
       # Never cut short: it may mirror release tags, and a tag pushed without its notice is never announced.
@@ -849,6 +849,37 @@ jobs:
             echo "::error::git merge refused to start (see above): no merge in progress, nothing reported."
             exit 1
           fi
+
+      # The fork's push below runs its gate on the very commit the parent has: where a green PR run of the parent tested
+      # that tree, this run records it (the cache entry kskill-tested-tree.sh looks for) and the fork's gate reuses it. Read
+      # here because the gate's own job may not read another repository. Unsure or refused: nothing recorded, the gate runs.
+      - name: Mint the token to read the parent's runs
+        id: runs
+        if: steps.merge.outputs.status == 'fastforward'
+        continue-on-error: true
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          repository: ${{ steps.parent.outputs.owner }}/${{ steps.parent.outputs.name }}
+          permissions: '{"contents": "read", "actions": "read"}'
+
+      - name: Look for the parent's green run of this tree
+        id: tested
+        if: steps.runs.outputs.token != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.runs.outputs.token }}
+          GH_REPO: ${{ steps.merge.outputs.parent }}
+          PARENT_BRANCH: ${{ steps.merge.outputs.parent_branch }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" parent "refs/remotes/upstream/$PARENT_BRANCH"
+
+      - name: Record the parent's result
+        if: steps.tested.outputs.reused == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.tested.outputs.key }}
+          path: ${{ steps.tested.outputs.file }}
 
       # The parent's very commits pushed onto the default branch (workflow files included): a fast-forward, no merge
       # commit. Not GitHub's "Sync fork" (merge-upstream): it needs this fork's token to read the parent, which a
@@ -1197,7 +1228,7 @@ jobs:
   mutation-setup:
     name: Read the configuration
     if: inputs.job == 'mutation'
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     # actions: read lists the `mutation-base` artifacts (the last green run's commit).
     permissions:
       contents: read
@@ -1450,7 +1481,7 @@ jobs:
   refresh-flutter-plan:
     name: Compare the pin with the latest stable
     if: inputs.job == 'refresh-flutter' && (!github.event.repository.fork)
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     concurrency:
       group: kskill-refresh-flutter
       cancel-in-progress: false

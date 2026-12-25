@@ -202,10 +202,11 @@ current version, with nothing hand-edited: `node scripts/kskill-callers.mjs chec
 - **K2.2 Deploy and publish jobs need the gate and never run from a pull request.** The gate runs once per tree: on a
   push to `main`, or of a version tag on `main`, it passes at once when a green PR run tested that exact tree
   (`.github/scripts/kskill-tested-tree.sh`), and runs in full otherwise; release-please's release PR, when it changes
-  only release notes and `version` lines, reuses the green run of its base's tree. Never skipped when unsure. A push to
-  `main` that no deploy follows still builds the Docker image, which no PR run builds. The
-  tested tree is kept 3 days and coverage reports 1 day (artifact storage is billed per day kept): a tag pushed later
-  runs the gate in full.
+  only release notes and `version` lines, reuses the green run of its base's tree. A fork fast-forwarded to its
+  parent reuses the parent's green PR run of that commit, which its sync records. Never skipped when unsure. A push to
+  `main` that no deploy follows still builds the Docker image, which no PR run builds. The tested tree is an Actions
+  cache entry (GitHub drops it after 7 days unused: a tag pushed later runs the gate in full); coverage reports are
+  artifacts, kept 1 day (their storage is billed per day kept, for the whole organisation).
 - **K2.3 Signing and deploy credentials are inventoried**: where each lives, when it expires, how to regenerate it.
   Anything unrecoverable (a keystore, a root key) has an off-machine backup. Every secret a workflow references exists,
   and every one that exists is referenced. Prefer OIDC (`awsRoleArn`, the token broker) to stored keys: no repository

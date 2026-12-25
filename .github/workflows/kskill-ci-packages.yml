@@ -63,7 +63,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     outputs:
       run: ${{ steps.reuse.outputs.reused != 'true' }}
@@ -84,15 +84,14 @@ jobs:
         if: github.event_name == 'pull_request'
         run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" record
 
-      - name: Upload the tested tree
-        continue-on-error: true   # a report: an artifact quota reached fails no run
+      # A cache entry, not an artifact: an organisation past its artifact quota stored none, and retested every merge.
+      - name: Save the tested tree
+        continue-on-error: true
         if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: kskill-tested-tree-${{ steps.tree.outputs.tree }}
+          key: ${{ steps.tree.outputs.key }}
           path: ${{ steps.tree.outputs.file }}
-          retention-days: 3
-          overwrite: true
 
       - name: Look for a green PR run of this tree
         id: reuse
