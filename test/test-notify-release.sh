@@ -20,6 +20,9 @@ case "$path" in
   repos/*/contents/.gitmodules)
     r=${path#repos/}; r=${r%/contents/.gitmodules}; f="$GM/${r/\//_}"
     [ -f "$f" ] || exit 1; base64 < "$f" ;;
+  repos/*/contents/package.json)
+    r=${path#repos/}; r=${r%/contents/package.json}; f="$GM/${r/\//_}.json"
+    [ -f "$f" ] || exit 1; base64 < "$f" ;;
   repos/*/dispatches)
     r=${path#repos/}; r=${r%/dispatches}
     [ "$r" != "$FAIL_REPO" ] || exit 1
@@ -36,12 +39,15 @@ gm acme_flutter https://github.com/ACME/lib
 gm other_abs git@github.com:acme/lib.git          # another owner naming the parent directly: never notified
 gm other_rel ../lib.git                           # another owner's consumer: its own fork, never the parent
 gm fork-org_app ../lib.git
+echo '{"dependencies":{"@acme/lib":"github:Acme/lib#0123456789012345678901234567890123456789"}}' > "$T/gm/acme_pkg.json"
+echo '{"dependencies":{"@acme/lib":"^1.0.0","x":"github:acme/library#main"}}' > "$T/gm/acme_other.json"
 cat > "$T/listing.json" <<'JSON'
 [
  {"full_name":"acme/abs","fork":false,"archived":false,"topics":["klib"]},
  {"full_name":"acme/rel","fork":false,"archived":false,"topics":["klib"]},
  {"full_name":"acme/other","fork":false,"archived":false,"topics":["klib"]},
  {"full_name":"acme/flutter","fork":false,"archived":false,"topics":["klib"]},
+ {"full_name":"acme/pkg","fork":false,"archived":false,"topics":["klib"]},
  {"full_name":"acme/notopic","fork":false,"archived":false,"topics":[]},
  {"full_name":"acme/afork","fork":true,"archived":false,"topics":["klib"]},
  {"full_name":"other/abs","fork":false,"archived":false,"topics":["klib"]},
@@ -60,10 +66,11 @@ check "the parent: exit 0"                               "$rc" '^0$'
 check "same owner, SSH URL: notified"                    "$log" 'dispatch acme/abs .*client_payload\[tag\]=client-v1\.2\.0'
 check "same owner, relative ../lib.git: notified"        "$log" 'dispatch acme/rel '
 check "same owner, HTTPS in another case: notified"      "$log" 'dispatch acme/flutter '
+check "no submodule, package.json names the library: notified" "$log" 'dispatch acme/pkg '
 check "one notice per tag"                               "$(grep -c '^dispatch acme/rel ' <<<"$log")" '^2$'
 check "the notice names the library"                     "$(grep '^dispatch acme/rel ' <<<"$log" | head -1)" 'client_payload\[repository\]=acme/lib'
 check "the event"                                        "$log" 'event_type=lib-released'
-check "another submodule: not notified, said so"         "$(grep -c 'acme/other' <<<"$log"):$out" '^0:.*acme/other carries the topic klib but has no acme/lib submodule'
+check "another submodule: not notified, said so"         "$(grep -c 'acme/other' <<<"$log"):$out" '^0:.*acme/other carries the topic klib but has no acme/lib submodule or package'
 check "another owner naming the parent: never notified"  "$(grep -c '^dispatch other/' <<<"$log")" '^0$'
 check "another organisation's consumer: never notified"  "$(grep -c '^dispatch fork-org/' <<<"$log")" '^0$'
 check "a fork: never notified (its sync brings it)"      "$(grep -c '^dispatch acme/afork' <<<"$log")" '^0$'
@@ -78,7 +85,7 @@ echo '{"acme":"t1"}' > "$T/tokens-acme.json"
 out=$(run LIBRARY=fork-org/lib TAGS=v1.0.0 KSKILL_APP_TOKENS="$T/tokens-acme.json"); rc=$?
 check "no token for its own owner: exit 1, said so"      "$rc:$out" '^1:.*No token for fork-org'
 out=$(FAIL_REPO=acme/rel run LIBRARY=acme/lib TAGS=v1.0.0); rc=$?
-check "a notice that fails: exit 1, the others sent"     "$rc:$(grep -c '^dispatch' "$T/log")" '^1:2$'
+check "a notice that fails: exit 1, the others sent"     "$rc:$(grep -c '^dispatch' "$T/log")" '^1:3$'
 out=$(run LIBRARY=acme/lib TAGS=''); rc=$?
 check "no tag: nobody notified, exit 0"                  "$rc:$(wc -l < "$T/log" | tr -d ' ')" '^0:0$'
 

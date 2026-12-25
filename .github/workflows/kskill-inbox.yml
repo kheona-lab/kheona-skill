@@ -11,7 +11,8 @@
 # which is how the doctor and the map tell one job's last run from another's.
 #   job              started by                                                      was
 #   bump-lib         repository_dispatch lib-released (lib's release); dispatch      kskill-bump-lib.yml
-#                    (the doctor's remedies). In a Flutter app, its job bump-lib-flutter moves the SDK submodule
+#                    (the doctor's remedies). In a Flutter app, its job bump-lib-flutter moves the SDK submodule;
+#                    where package.json names the library by its commit, bump-lib-package moves that commit
 #   sync-upstream    repository_dispatch upstream-updated (the parent's push); dispatch kskill-sync-upstream.yml, its fork side
 #                    . In a fork only
 #   sentry-triage    dispatch, daily, where the Actions variable SENTRY_PROJECT is set kskill-sentry-triage.yml
@@ -71,7 +72,8 @@ jobs:
   #                                     install script cannot build on the pinned Node)
 
   # Which bump: the stack, read from the manifests as the gate reads it (kskill-callers.mjs stack). Node and any other
-  # stack: bump-lib below; Flutter: bump-lib-flutter.
+  # stack: bump-lib below, or bump-lib-package when package.json names the library by its commit; Flutter:
+  # bump-lib-flutter.
   bump-lib-plan:
     name: Read the stack
     if: (inputs.job == 'bump-lib' || github.event.action == 'lib-released') && (!github.event.repository.fork)
@@ -81,6 +83,7 @@ jobs:
       contents: read
     outputs:
       stack: ${{ steps.read.outputs.stack }}
+      package: ${{ steps.read.outputs.package }}
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -91,6 +94,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /.gitmodules
             /.kheona.json
             /package.json
             /pubspec.yaml
@@ -99,14 +103,21 @@ jobs:
 
       - name: Read the stack
         id: read
+        env:
+          LIBRARY: ${{ github.event.client_payload.repository || vars.KSKILL_LIB_REPO }}
         run: |
           read_stack=$(node "$KSKILL_HOME/scripts/kskill-callers.mjs" stack 2>/dev/null || true)
           grep '^stack=' <<<"$read_stack" | tee -a "$GITHUB_OUTPUT" || echo "stack=" >> "$GITHUB_OUTPUT"
+          # package: no library submodule, and package.json names the library by its repository.
+          package=false
+          if [ -n "$LIBRARY" ] && ! bash "$KSKILL_HOME/.github/scripts/kskill-gitmodules.sh" lib-path >/dev/null &&
+            bash "$KSKILL_HOME/.github/scripts/kskill-lib-package.sh" uses "$LIBRARY"; then package=true; fi
+          echo "package=$package" | tee -a "$GITHUB_OUTPUT"
 
   bump-lib:
     name: Bump lib
     needs: bump-lib-plan
-    if: needs.bump-lib-plan.outputs.stack != 'flutter'
+    if: needs.bump-lib-plan.outputs.stack != 'flutter' && needs.bump-lib-plan.outputs.package != 'true'
     runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     concurrency:
       group: kskill-bump-lib
@@ -382,6 +393,133 @@ jobs:
           if [ "$passed" != "true" ]; then
             echo "::error::Build or tests fail with $TAG: the PR is a draft for a person."
             exit 1
+          fi
+
+  # ---- bump-lib-package: the same notice, where package.json names the library by its commit ---------------------------
+  # A Node repository with no library submodule whose package.json has "github:owner/lib#<commit>": the dependency and the
+  # lockfile move to the commit of the released tag (.github/scripts/kskill-lib-package.sh), and the PR
+  # `fix(deps): bump <name> to <tag>` (branch chore/bump-lib) is pushed with the App token. It builds and tests nothing:
+  # `Kheona Skill · PR` does, on that PR, and merges it when green (label `automerge`, same major only). The library's
+  # npm dependencies are npm's to resolve, so nothing is aligned here.
+  # The library: the notice's `repository`, else the variable KSKILL_LIB_REPO. Needs what bump-lib-flutter needs.
+  bump-lib-package:
+    name: Bump the library package
+    needs: bump-lib-plan
+    if: needs.bump-lib-plan.outputs.package == 'true' && (!github.event.repository.fork)
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    concurrency:
+      group: kskill-bump-lib
+      cancel-in-progress: false
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BRANCH: chore/bump-lib
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Require the App secrets
+        env:
+          BROKER: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: |
+          if [ -z "$BROKER" ]; then
+            echo "::error::Variable KSKILL_TOKEN_BROKER_URL is not set: it reads the private library, pushes the branch and opens the PR (so CI runs on it)."
+            exit 1
+          fi
+
+      - name: Mint the App token
+        id: app
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+
+      # Read-only, the library repository.
+      - name: Mint the library token
+        id: shared
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          shared: 'true'
+          permissions: '{"contents": "read"}'
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app.outputs.token }}
+          persist-credentials: false
+
+      - name: Pick the release
+        id: pick
+        env:
+          GH_TOKEN: ${{ steps.shared.outputs.token }}
+          TAG: ${{ github.event.client_payload.tag }}
+          REPO: ${{ github.event.client_payload.repository || vars.KSKILL_LIB_REPO }}
+        run: |
+          if [ -z "$TAG" ]; then
+            TAG="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')"
+          fi
+          # A library fork has its parent's tags and no GitHub release: its highest tag.
+          if [ -z "$TAG" ]; then
+            TAG="$(gh api --paginate "repos/$REPO/tags?per_page=100" --jq '.[].name' | grep -E '^([A-Za-z0-9._-]+-)?v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          fi
+          [ -n "$TAG" ] || { echo "::error::$REPO has no release and no release tag."; exit 1; }
+          { echo "repo=$REPO"; echo "tag=$TAG"; } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Move the dependency
+        id: release
+        env:
+          GH_TOKEN: ${{ steps.shared.outputs.token }}
+          PACKAGES_TOKEN: ${{ steps.shared.outputs.token }}
+          LIB_REPO: ${{ steps.pick.outputs.repo }}
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-lib-package.sh" move
+
+      - name: Open or update the PR
+        if: steps.release.outputs.current != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          TAG: ${{ steps.release.outputs.tag }}
+          FROM: ${{ steps.release.outputs.from }}
+          NAME: ${{ steps.release.outputs.name }}
+          LIB_REPO: ${{ steps.pick.outputs.repo }}
+          SAME_MAJOR: ${{ steps.release.outputs.same_major }}
+        run: |
+          title="fix(deps): bump ${LIB_REPO#*/} to $TAG"
+          {
+            echo "Moves \`$NAME\` from \`$FROM\` to [\`$TAG\`](https://github.com/$LIB_REPO/releases/tag/$TAG)."
+            echo
+            if [ "$SAME_MAJOR" = "true" ]; then
+              echo "Same major: labelled \`automerge\`, merged by \`Kheona Skill · PR\` once CI and Claude's review pass it."
+            else
+              echo "Another major, or an unknown previous version: a person merges it."
+            fi
+            echo; echo "Opened by \`Kheona Skill · Inbox\` (kskill-inbox.yml, job bump-lib-package)."
+          } > "$RUNNER_TEMP/pr-body.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add -- package.json package-lock.json
+          git commit -m "$title"
+          git -c http.https://github.com/.extraheader= -c credential.helper= \
+            push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
+          if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" != "0" ]; then
+            gh pr edit "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+          else
+            gh pr create --base "$BASE" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+          fi
+          if [ "$SAME_MAJOR" = "true" ]; then
+            gh label create automerge --color 0E8A16 --description "Merged by Kheona Skill · PR once CI passes" 2>/dev/null || true
+            gh pr edit "$BRANCH" --add-label automerge
+          else
+            gh pr edit "$BRANCH" --remove-label automerge 2>/dev/null || true
           fi
 
   # ---- bump-lib-flutter: the same notice, in a Flutter app ----------------------------------------------------------

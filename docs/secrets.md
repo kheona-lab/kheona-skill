@@ -68,7 +68,7 @@ Every value comes from the calling repository, set as an Actions variable on the
 |---|---|---|
 | `KSKILL_TOKEN_BROKER_URL` | all | Required: your token broker's address |
 | `KSKILL_BOT` | PR, Claude, Renovate | Required, no default: the App's bot login, `example-app[bot]`. `scripts/kskill-repo-settings.sh` writes it from `KSKILL_BOT` in its environment |
-| `KSKILL_LIB_REPO` | a repository with a private library submodule | `owner/library`, its own organisation's (a fork of the library under another owner) |
+| `KSKILL_LIB_REPO` | a repository with a private library, a submodule or a `package.json` dependency on its repository | `owner/library`, its own organisation's (a fork of the library under another owner) |
 | `KSKILL_AUTOMERGE` | PR | `false` stops merging automation PRs, a library's release PR excepted |
 | `KSKILL_DIST_REBUILD` | PR | `true` rebuilds a committed output on the PR's branch |
 | `KSKILL_CD_STAGING`, `KSKILL_CD_PROD` | Deploy, delivery | `false` turns that environment off (`PROD`: version tags) |

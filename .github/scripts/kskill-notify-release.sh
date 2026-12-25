@@ -4,7 +4,7 @@
 # A library's release notice to the repositories that use it: `repository_dispatch` <EVENT> with the payload `tag` and
 # `repository` (LIBRARY), one notice per tag, to every non-fork, non-archived repository carrying <TOPIC>
 # (scripts/kskill-repos.sh) whose .gitmodules is LIBRARY (any URL form; a relative one resolved against that
-# repository, kskill-gitmodules.sh).
+# repository, kskill-gitmodules.sh), or whose package.json names LIBRARY by its repository (kskill-lib-package.sh).
 # Only the repositories of LIBRARY's own owner, never across owners: another organisation holds its own fork of the
 # library, which receives the change through its upstream sync and sends this same notice to its own organisation
 # (kskill-sync-upstream.yml's fork-release). Run by kskill-release-please.yml after a release (the parent) and by the
@@ -21,8 +21,8 @@ owner=$(tr '[:upper:]' '[:lower:]' <<<"${LIBRARY%%/*}")
 tags=$(tr ' ' '\n' <<<"${TAGS:-}" | sed '/^$/d')
 [ -n "$tags" ] || { echo "No tag: nobody notified."; exit 0; }
 
-own_tokens=$(mktemp); gitmodules=$(mktemp)
-trap 'rm -f "$own_tokens" "$gitmodules"' EXIT
+own_tokens=$(mktemp); gitmodules=$(mktemp); manifest=$(mktemp)
+trap 'rm -f "$own_tokens" "$gitmodules" "$manifest"' EXIT
 # The listing from this owner's installation alone.
 if [ -n "${KSKILL_APP_TOKENS:-}" ]; then
   jq --arg o "$owner" 'with_entries(select(.key == $o))' "$KSKILL_APP_TOKENS" > "$own_tokens"
@@ -37,7 +37,10 @@ for repo in $candidates; do
   [ "$(tr '[:upper:]' '[:lower:]' <<<"${repo%%/*}")" = "$owner" ] || continue
   gh api "repos/$repo/contents/.gitmodules" --jq .content 2>/dev/null | base64 -d > "$gitmodules" 2>/dev/null || : > "$gitmodules"
   if ! bash "$here/kskill-gitmodules.sh" --file "$gitmodules" --self "$repo" uses "$LIBRARY"; then
-    echo "::warning::$repo carries the topic $TOPIC but has no $LIBRARY submodule: not notified."; continue
+    gh api "repos/$repo/contents/package.json" --jq .content 2>/dev/null | base64 -d > "$manifest" 2>/dev/null || : > "$manifest"
+    if ! bash "$here/kskill-lib-package.sh" uses "$LIBRARY" "$manifest"; then
+      echo "::warning::$repo carries the topic $TOPIC but has no $LIBRARY submodule or package: not notified."; continue
+    fi
   fi
   for tag in $tags; do
     if gh api "repos/$repo/dispatches" -f "event_type=$EVENT" -f "client_payload[tag]=$tag" -f "client_payload[repository]=$LIBRARY" --silent; then
@@ -47,5 +50,5 @@ for repo in $candidates; do
     fi
   done
 done
-[ "$notified" -gt 0 ] || echo "::warning::No repository of $owner with the topic $TOPIC uses $LIBRARY as a submodule: $(tr '\n' ' ' <<<"$tags")was announced to nobody."
+[ "$notified" -gt 0 ] || echo "::warning::No repository of $owner with the topic $TOPIC uses $LIBRARY: $(tr '\n' ' ' <<<"$tags")was announced to nobody."
 exit "$failed"

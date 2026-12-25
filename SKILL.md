@@ -176,7 +176,8 @@ states. Which jobs a repository needs: `scripts/kskill-repo-check.sh --json`, ke
 - **K1.6 Evolution is automated end to end.** Each link that applies exists and has run at least once: Renovate's PRs
   (K1.4); a library's release notifying the repositories that use it (`workflows.releasePlease.notify`), each opening
   its own bump PR (the inbox's bump-lib job; in a Flutter app, bump-lib-flutter moves the SDK submodule to the
-  released tag's commit, a multi-package library's `<component>-vX.Y.Z` included); a parent's push notifying its forks (`kskill-sync-upstream.yml`), each
+  released tag's commit, a multi-package library's `<component>-vX.Y.Z` included; bump-lib-package moves a library
+  `package.json` names by its commit); a parent's push notifying its forks (`kskill-sync-upstream.yml`), each
   fast-forwarded to it (a fork commits nothing of its own: its deploy settings are its `KSKILL_CD` variable, since
   every fork of a network can read the others' commits); this repository's releases reaching every repository through
   one Renovate PR. A link that cannot apply says why in `CLAUDE.md`.
