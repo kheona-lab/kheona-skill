@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.27.1](https://github.com/kheona-lab/kheona-skill/compare/v2.27.0...v2.27.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci:** build the Docker image on main when the gate reuses a green PR run ([#201](https://github.com/kheona-lab/kheona-skill/issues/201)) ([3805935](https://github.com/kheona-lab/kheona-skill/commit/3805935a0ba48206fa38c90c00d91ec4c7abbbf4))
+
 ## [2.27.0](https://github.com/kheona-lab/kheona-skill/compare/v2.26.4...v2.27.0) (2026-12-25)
 
 
