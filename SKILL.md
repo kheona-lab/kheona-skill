@@ -195,7 +195,7 @@ Full text: [rules/k8.md](rules/k8.md)
 - **K8.2** Rollback is defined in one sentence.
 - **K8.3** A smoke test passes on every target; the interactive pass is a person's.
 - **K8.4** Errors reach somewhere a person looks: one Sentry project per application, release builds only, symbols uploaded.
-- **K8.5** Monitoring comes with its triage, in the repository; it never merges.
+- **K8.5** Monitoring comes with its triage, in the repository; Claude proposes a fix, scripts prove and merge it.
 - **K8.6** A store-delivered app can be told to update, from its first release.
 
 ## Writing issues and PRs
@@ -206,7 +206,7 @@ waiting conventions, the issue template and the PR body template. The first line
 ## Sentry triage: production errors to reviewed PRs
 
 Asked to list or work on production errors: read [rules/sentry-triage.md](rules/sentry-triage.md) and follow it end to
-end. It never merges.
+end. A session never merges.
 
 ## Common mistakes
 

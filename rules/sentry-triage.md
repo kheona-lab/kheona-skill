@@ -14,7 +14,7 @@ session, read Sentry from the session through the Sentry MCP; never ask a person
 2. **Dispatch one agent per Real issue, in parallel** (`isolation: "worktree"`, in the background, all in one message).
    Each pulls the issue and its events, finds the root cause with `path:line` (or says what would settle it and opens
    no PR), proves an event predates a merged fix (then reports it as noise), files the GitHub issue, fixes on
-   `fix/sentry-<slug>` with a test that fails without the fix, runs the gate, and opens a PR. **Never merges**, never
+   `fix/sentry-<slug>` with a test that fails without the fix, runs the gate, and opens a PR. **Never merges** (unattended, `kskill-pr.yml` does, K8.5), never
    changes Sentry. One Sentry issue, one GitHub issue, at most one PR. A judgement call is filed as options.
 3. **GitHub issue**, labelled `bug`, Sentry on its first line (second under a `Waiting on:` line, label `waiting`,
    when a person must act: no code fix):
