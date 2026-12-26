@@ -8,7 +8,8 @@
 #
 # Usage, from the repository root: bash .github/scripts/kskill-node-config.sh ci|mutation
 # Inputs from the environment (ci only): EVENT_NAME (github.event_name), CALLED ("true" under workflow_call, unused),
-# PHASE (kskill-phase.sh: in "bootstrap" a missing test or coverage:check script means no tests yet, not a failure).
+# PHASE (kskill-phase.sh: in "bootstrap" a missing test or coverage:check script means no tests yet, not a failure),
+# DOCS ("true" on a pull request that changes only documentation, kskill-tested-tree.sh: the formatting check alone runs).
 # Keys: see the header of kskill-ci-node.yml (`workflows.ci`) and kskill-inbox.yml's mutation job (`workflows.mutation`).
 set -euo pipefail
 
@@ -130,7 +131,7 @@ if [ "$mode" = ci ]; then
     echo '| Check | Runs | Command or reason |'
     echo '|---|---|---|'
   } >> "$summary"
-  no_tests=false
+  no_tests=false; run_format=false
   for c in "${checks[@]}"; do
     reason="$(jq -r --arg k "$c" '.[$k] // empty' <<< "$skip")"
     sc="$(script_for "$c")"
@@ -138,6 +139,8 @@ if [ "$mode" = ci ]; then
     detail=""
     if [ -n "$reason" ]; then
       run=false; detail="skipped in .kheona.json: $reason"
+    elif [ "${DOCS:-}" = true ] && [ "$c" != format ]; then
+      run=false; detail="documentation only: the base's green run stands"
     elif [ "${PHASE:-established}" = bootstrap ] && [ "$c" = coverageReport ] && [ "$no_tests" = true ]; then
       run=false; detail="bootstrap phase: no tests yet"
     elif [ "${PHASE:-established}" = bootstrap ] && { [ "$c" = test ] || [ "$c" = coverageCheck ]; } && ! has_script "$sc"; then
@@ -157,6 +160,7 @@ if [ "$mode" = ci ]; then
         || fail "The \"$sc\" script does not pass --max-warnings=0, so a warning would not fail CI."
     fi
     emit "run_$c" "$run"
+    [ "$c" != format ] || run_format=$run
     [ -z "$sc" ] || emit "script_$c" "$sc"
     echo "| \`$c\` | $run | ${detail:-yes} |" >> "$summary"
   done
@@ -188,7 +192,8 @@ if [ "$mode" = ci ]; then
   # workflows.ci.runOnPush is retired, accepted and ignored: every push run of this gate is a called one (Main, the
   # production deploy), and skipping it there would deploy untested.
   get "$ci" runOnPush boolean true workflows.ci > /dev/null
-  emit run true
+  # On a documentation PR nothing is installed unless the formatting check runs: it is the one that reads Markdown.
+  if [ "${DOCS:-}" = true ]; then emit run "$run_format"; else emit run true; fi
 
 elif [ "$mode" = mutation ]; then
   unknown "$mu" workflows.mutation script concurrency incremental testsDir reportPath timeoutMinutes
