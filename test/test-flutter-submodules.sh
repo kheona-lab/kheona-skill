@@ -12,7 +12,7 @@ check() { if [[ $2 =~ $3 ]]; then pass=$((pass+1)); echo "ok   $1"; else failed=
 # job <file> <job>: the job's lines.
 job() { awk -v j="  $2:" '$0 == j { f = 1; next } f && /^  [a-z-]+:$/ { exit } f' "$W/$1"; }
 for spec in kskill-ci-flutter.yml:verify kskill-ci-flutter.yml:ios-packages kskill-deliver-flutter.yml:android \
-  kskill-deliver-flutter.yml:ios kskill-ci-packages.yml:flutter kskill-inbox.yml:refresh-flutter; do
+  kskill-deliver-flutter.yml:ios kskill-ci-packages.yml:flutter kskill-inbox-refresh-flutter.yml:refresh-flutter; do
   f=${spec%%:*}; j=${spec#*:}; body=$(job "$f" "$j")
   check "$f $j: clones the submodules" "$(grep -c 'uses: \$/.github/actions/kskill-submodules' <<<"$body")" '^1$'
   check "$f $j: ... before its first pub get" "$(awk '/kskill-submodules/ { s = NR } /pub get|kskill-flutter-package.sh/ && !p { p = NR } END { print (s && p && s < p) ? "before" : "after:" s ":" p }' <<<"$body")" '^before$'

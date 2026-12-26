@@ -1,6 +1,6 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
 // not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// After submodules/lib moved to a new version (the inbox's bump-lib job, kskill-inbox.yml), makes this project's lockfile resolve every package
+// After submodules/lib moved to a new version (the inbox's bump-lib job, kskill-inbox-bump-lib.yml), makes this project's lockfile resolve every package
 // lib declares at the exact version lib's lockfile resolves, so kskill-check-lib-versions.mjs passes
 // (submodules/lib/CLAUDE.md, "Rules for any project consuming this library", rule 1).
 // - A package this project declares too: installed at lib's exact version (saved exact, so a lock file refresh

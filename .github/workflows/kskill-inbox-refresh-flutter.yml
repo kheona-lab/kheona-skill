@@ -1,0 +1,532 @@
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
+# not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# Trigger: called by kskill-inbox.yml (job refresh-flutter): the doctor's dispatch, monthly, in a Flutter app
+# Purpose: moves the pinned Flutter SDK to the latest stable
+# Effect: a PR or an issue
+# for Flutter: the SDK pin only moves when someone moves it, and no dependency bot ever will. This
+# does, monthly (the 2nd: the day after the pub refresh, whose PR has merged by then), dispatched by the Kheona
+# doctor ( in kheona-skill), and by hand.
+# It compares the pin (kskill-flutter-version.sh) with the latest *stable* in Flutter's release feed (the one
+# versions.sh reads). Same (or the pin is ahead): nothing is opened, and an open PR of this job is closed.
+# Newer: on branch chore/refresh-flutter-sdk it writes the version where the pin lives (.fvmrc, else
+# .fvm/fvm_config.json, else pubspec.yaml's exact `environment: flutter:`), installs that SDK, runs
+# `flutter pub get` in the root and in every local package (pubspec.lock follows the SDK's pinned packages;
+# `environment:` constraints are never edited, a resolution the SDK refuses is reported), then reports
+# kskill-check-flutter-toolchain.sh, the SDK defaults old vs new (kskill-flutter-sdk-defaults.sh) and the
+# versions.sh audit, and verifies with `flutter analyze` + `flutter test`.
+# the Android Gradle/AGP/Kotlin triple is read off the new SDK and listed for the person, never applied:
+# the toolchain check documents no automatic way to set it, and a triple needs a real build to be trusted.
+# Never auto-merged: the PR has no `automerge` label (removed if someone adds it) and its branch is not one
+# kskill-pr.yml merges, so a person reviews and merges it. Red verification still opens it, as a
+# draft with the failing log tail, and fails the run. Pushed and opened with the automation App's token (missing: fails saying
+# so), so `Kheona Skill · PR` runs on it. The branch is force-pushed only while every commit on it is this
+# workflow's: once a person has pushed to it, a newer stable is announced in a comment instead.
+# Everything runs on ubuntu: the SDK's iOS values are read from its sources, no Xcode is needed.
+# Never in a fork: a fork receives the new pin through its upstream sync. Never pushes to the default branch.
+#
+# .kheona.json (a missing key means the default):
+#   workflows.refreshFlutter.enabled   boolean   true   false: the workflow does nothing (and the template
+#                                                       check stops requiring it)
+#   workflows.ci.packages              array      []    local packages ("path" or {"path": ...}): pub get
+#   workflows.refresh.packages         string[]   []    there too (the union of both lists)
+#   workflows.ci.androidToolchain      boolean    android/ exists   false: no toolchain check, as in CI
+name: Kheona Skill · Inbox · refresh-flutter
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  KSKILL_BOT: ${{ vars.KSKILL_BOT }}
+  KSKILL_LIB_REPO: ${{ vars.KSKILL_LIB_REPO }}
+
+jobs:
+  refresh-flutter-plan:
+    name: Compare the pin with the latest stable
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    concurrency:
+      group: kskill-refresh-flutter
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 5
+    # Every write goes through the App token; the job's own token only reads.
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      old: ${{ steps.decide.outputs.old }}
+      new: ${{ steps.decide.outputs.new }}
+      dart: ${{ steps.decide.outputs.dart }}
+      released: ${{ steps.decide.outputs.released }}
+      source: ${{ steps.decide.outputs.source }}
+      packages: ${{ steps.config.outputs.packages }}
+      android: ${{ steps.config.outputs.android }}
+      keep: ${{ steps.guard.outputs.keep }}
+    env:
+      BRANCH: chore/refresh-flutter-sdk
+      BOT_NAME: github-actions[bot]
+      BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      FEED: https://storage.googleapis.com/flutter_infra_release/releases/releases_macos.json
+      GH_REPO: ${{ github.repository }}
+      BASE: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Require the App secrets
+        env:
+          BROKER: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: |
+          if [ -z "$BROKER" ]; then
+            echo "::error::Variable KSKILL_TOKEN_BROKER_URL is not set: they push the branch and opens the PR, so CI runs on it."
+            exit 1
+          fi
+
+      # the App's token for this repository alone: a push, PR or merge made with it starts workflows.
+      - name: Mint the App token
+        id: app
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Read the configuration
+        id: config
+        run: |
+          set -euo pipefail
+          fail() { echo "::error file=.kheona.json::$1" >&2; exit 1; }
+          cfg='{}'
+          if [ -f .kheona.json ]; then
+            jq empty .kheona.json 2>/dev/null || fail "not valid JSON"
+            cfg=$(jq -c . .kheona.json)
+          fi
+          # `//` would turn an explicit false into the default: test for null instead.
+          enabled=$(jq -r '.workflows.refreshFlutter.enabled | if . == null then true else . end' <<<"$cfg")
+          case "$enabled" in true|false) ;; *) fail "workflows.refreshFlutter.enabled must be true or false (got \"$enabled\")." ;; esac
+          jq -e '(.workflows.refresh.packages // []) | type == "array" and all(type == "string")' <<<"$cfg" >/dev/null ||
+            fail "workflows.refresh.packages must be an array of directory names."
+          jq -e '(.workflows.ci.packages // []) | type == "array" and all(type == "string" or (type == "object" and (.path | type) == "string"))' <<<"$cfg" >/dev/null ||
+            fail "workflows.ci.packages must be an array of paths or {\"path\": ...} objects."
+          packages=$(jq -c '[((.workflows.ci.packages // [])[] | if type == "string" then . else .path end), (.workflows.refresh.packages // [])[]] | unique' <<<"$cfg")
+          while IFS= read -r p; do
+            [ -f "$p/pubspec.yaml" ] || fail "local package \"$p\" (workflows.ci/refresh.packages) has no pubspec.yaml."
+          done < <(jq -r '.[]' <<<"$packages")
+          android=$(jq -r '.workflows.ci.androidToolchain | if . == null then "" else tostring end' <<<"$cfg")
+          if [ -z "$android" ]; then if [ -d android ]; then android=true; else android=false; fi; fi
+          {
+            echo "enabled=$enabled"
+            echo "packages=$packages"
+            echo "android=$android"
+          } >> "$GITHUB_OUTPUT"
+          echo "enabled=$enabled packages=$packages androidToolchain=$android"
+          if [ "$enabled" = false ]; then
+            echo "Off here (.kheona.json workflows.refreshFlutter.enabled = false): nothing done." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Read the pin and the latest stable
+        id: decide
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          pin=$(bash "$KSKILL_HOME/.github/scripts/kskill-flutter-version.sh")
+          old=$(sed -n 's/^version=//p' <<<"$pin"); channel=$(sed -n 's/^channel=//p' <<<"$pin"); source=$(sed -n 's/^source=//p' <<<"$pin")
+          curl -fsS --retry 3 --max-time 30 "$FEED" -o "$RUNNER_TEMP/feed.json" ||
+            { echo "::error::Flutter's release feed ($FEED) did not answer."; exit 1; }
+          # The feed lists releases newest first; current_release.stable names the stable one by hash.
+          latest=$(jq -c '.current_release.stable as $h | [.releases[] | select(.channel == "stable" and .hash == $h)][0]
+            // [.releases[] | select(.channel == "stable")][0]' "$RUNNER_TEMP/feed.json")
+          new=$(jq -r '.version // empty' <<<"$latest")
+          if ! [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::No stable version in Flutter's release feed (got \"$new\")."; exit 1
+          fi
+          {
+            echo "old=$old"; echo "new=$new"; echo "source=$source"
+            echo "dart=$(jq -r '.dart_sdk_version // "?"' <<<"$latest")"
+            echo "released=$(jq -r '(.release_date // "?")[:10]' <<<"$latest")"
+          } >> "$GITHUB_OUTPUT"
+          # A beta pin x.y.z-n.m.pre is behind once stable reaches x.y.z.
+          base=${old%%-*}
+          top=$(printf '%s\n%s\n' "$base" "$new" | sort -V | tail -1)
+          if [ "$old" = "$new" ] || { [ "$channel" = stable ] && [ "$top" = "$base" ]; } || { [ "$channel" = beta ] && [ "$top" != "$new" ]; }; then
+            echo "action=none" >> "$GITHUB_OUTPUT"
+            echo "Flutter $old ($source) is the latest stable, or ahead of it ($new): nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Flutter $old ($source) → $new (latest stable)." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "action=refresh" >> "$GITHUB_OUTPUT"
+
+      # Whether this job's PR is open, and whose commits its branch carries.
+      - name: Look at the open PR
+        id: open
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          [ -n "$number" ] || exit 0
+          others=$(gh api "repos/$GH_REPO/compare/$BASE...$BRANCH" \
+            --jq "[.commits[] | select(.commit.author.email != \"$BOT_EMAIL\")] | length")
+          echo "others=$others" >> "$GITHUB_OUTPUT"
+          title=$(gh pr view "$number" --json title --jq .title)
+          echo "target=${title##* }" >> "$GITHUB_OUTPUT"
+          echo "Open PR #$number \"$title\", $others commit(s) not by $BOT_NAME."
+
+      - name: Close the stale PR
+        if: steps.decide.outputs.action == 'none' && steps.open.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NUMBER: ${{ steps.open.outputs.number }}
+          OTHERS: ${{ steps.open.outputs.others }}
+          OLD: ${{ steps.decide.outputs.old }}
+        run: |
+          set -euo pipefail
+          # A branch carrying a person's commits is closed but kept: their work stays reachable.
+          delete=""; if [ "$OTHERS" = 0 ]; then delete="--delete-branch"; fi
+          # shellcheck disable=SC2086 # why: empty or one flag, on purpose
+          gh pr close "$NUMBER" $delete --comment "The default branch already pins Flutter $OLD, the latest stable: this proposal is stale. Closed by \`Kheona Skill · Inbox\` (refresh-flutter)."
+          echo "Closed the stale PR #$NUMBER." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Leave a person's branch alone
+        id: guard
+        if: steps.decide.outputs.action == 'refresh' && steps.open.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NUMBER: ${{ steps.open.outputs.number }}
+          OTHERS: ${{ steps.open.outputs.others }}
+          TARGET: ${{ steps.open.outputs.target }}
+          NEW: ${{ steps.decide.outputs.new }}
+        run: |
+          set -euo pipefail
+          if [ "$OTHERS" = 0 ]; then echo "keep=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "keep=true" >> "$GITHUB_OUTPUT"
+          if [ "$TARGET" = "$NEW" ]; then
+            echo "PR #$NUMBER already moves to $NEW and carries a person's commits: left as it is." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            gh pr comment "$NUMBER" --body "Flutter **$NEW** is now the latest stable. This branch carries commits by a person, so \`Kheona Skill · Inbox\` (refresh-flutter) did not replace it: move the pin here, or close this PR and the next run rebuilds it from the default branch."
+            echo "PR #$NUMBER carries a person's commits: announced $NEW in a comment, branch not replaced." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  refresh-flutter:
+    name: Move the SDK and verify
+    needs: refresh-flutter-plan
+    if: needs.refresh-flutter-plan.outputs.action == 'refresh' && needs.refresh-flutter-plan.outputs.keep != 'true'
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    concurrency:
+      group: kskill-refresh-flutter
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BRANCH: chore/refresh-flutter-sdk
+      BOT_NAME: github-actions[bot]
+      BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      FEED: https://storage.googleapis.com/flutter_infra_release/releases/releases_macos.json
+      GH_REPO: ${{ github.repository }}
+      BASE: ${{ github.event.repository.default_branch }}
+      OLD: ${{ needs.refresh-flutter-plan.outputs.old }}
+      NEW: ${{ needs.refresh-flutter-plan.outputs.new }}
+      DART: ${{ needs.refresh-flutter-plan.outputs.dart }}
+      RELEASED: ${{ needs.refresh-flutter-plan.outputs.released }}
+      SOURCE: ${{ needs.refresh-flutter-plan.outputs.source }}
+      PACKAGES: ${{ needs.refresh-flutter-plan.outputs.packages }}
+      ANDROID: ${{ needs.refresh-flutter-plan.outputs.android }}
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      # the App's token for this repository alone: a push, PR or merge made with it starts workflows.
+      - name: Mint the App token
+        id: app
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+
+      # Read-only, the library repository (a private submodule).
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1  # zizmor: ignore[artipacked] -- pushes with the App token
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          # The App token, not GITHUB_TOKEN: a branch pushed or a PR opened with GITHUB_TOKEN starts no CI.
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Write the new version
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/report"
+          set_json() { jq --arg v "$NEW" "$1 = \$v" "$2" > "$RUNNER_TEMP/pin.json" && mv "$RUNNER_TEMP/pin.json" "$2"; }
+          # An exact `environment: flutter:` equal to the old pin is the same pin written twice: it moves too.
+          # Only an exact pin: a range (">=3.24.0") is a constraint, and constraints are never edited here.
+          set_pubspec() {
+            awk -v old="$OLD" -v new="$NEW" '
+              BEGIN { ov = old; gsub(/\./, "\\.", ov); exact = "^[[:space:]]+flutter:[[:space:]]*[\"\047]?" ov "[\"\047]?[[:space:]]*(#.*)?$" }
+              /^[^[:space:]#]/ { env = ($0 ~ /^environment:/) }
+              env && $0 ~ exact { sub(ov, new) }
+              { print }' pubspec.yaml > "$RUNNER_TEMP/pubspec.yaml" && mv "$RUNNER_TEMP/pubspec.yaml" pubspec.yaml
+          }
+          case "$SOURCE" in
+            .fvmrc) set_json .flutter .fvmrc ;;
+            .fvm/fvm_config.json) set_json .flutterSdkVersion .fvm/fvm_config.json ;;
+          esac
+          set_pubspec
+          # Renovate writes pubspec.lock with this Flutter (the repository check holds them equal).
+          [ -f renovate.json ] && set_json .constraints.flutter renovate.json
+          check=$(bash "$KSKILL_HOME/.github/scripts/kskill-flutter-version.sh")
+          [ "$(sed -n 's/^version=//p' <<<"$check")" = "$NEW" ] || { echo "::error::The pin did not move to $NEW: $check"; exit 1; }
+          git diff --stat
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: ${{ needs.refresh-flutter-plan.outputs.new }}
+          cache: ${{ runner.environment == 'github-hosted' }}
+
+      - name: Confirm the Flutter version
+        run: |
+          have=$(flutter --version --machine | jq -r .frameworkVersion)
+          if [ "$have" != "$NEW" ]; then
+            echo "::error::Flutter $have installed, $NEW wanted."
+            exit 1
+          fi
+          echo "Flutter $have, Dart $(dart --version 2>&1 | awk '{print $4}')"
+
+      # Private submodules (a library or an SDK of this owner, a `path:` dependency): the broker's shared read-only
+      # token, as the Node CI clones its library (.github/actions/kskill-submodules).
+      - name: Check out the submodules
+        uses: $/.github/actions/kskill-submodules
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+
+      # Not --enforce-lockfile: the SDK pins some packages itself (flutter_test's), so the lock may have to move.
+      - name: Resolve the dependencies with the new SDK
+        id: pubget
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/report/pubget.log"
+          : > "$log"
+          dirs=(.)
+          while IFS= read -r p; do dirs+=("$p"); done < <(jq -r '.[]' <<<"$PACKAGES")
+          for dir in "${dirs[@]}"; do
+            echo "== flutter pub get in $dir" | tee -a "$log"
+            (cd "$dir" && flutter pub get) 2>&1 | tee -a "$log"
+          done
+
+      - name: Check the Android toolchain against the new SDK
+        id: toolchain
+        if: env.ANDROID == 'true'
+        run: |
+          set -uo pipefail
+          bash "$KSKILL_HOME/.github/scripts/kskill-check-flutter-toolchain.sh" > "$RUNNER_TEMP/report/toolchain.txt" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/report/toolchain.txt"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Compare the SDK defaults
+        run: |
+          set -euo pipefail
+          # The old SDK is not installed: its four source files are read at its tag.
+          old_root="$RUNNER_TEMP/flutter-$OLD"
+          for f in lib/src/android/gradle_utils.dart gradle/src/main/kotlin/FlutterExtension.kt lib/src/macos/xcode.dart \
+                   templates/app/ios.tmpl/Runner.xcodeproj/project.pbxproj.tmpl; do
+            mkdir -p "$old_root/packages/flutter_tools/$(dirname "$f")"
+            curl -fsSL --retry 3 --max-time 30 "https://raw.githubusercontent.com/flutter/flutter/$OLD/packages/flutter_tools/$f" \
+              -o "$old_root/packages/flutter_tools/$f" || echo "::warning::$f of Flutter $OLD could not be fetched: its column shows ?"
+          done
+          new_root=$(flutter --version --machine | jq -r .flutterRoot)
+          bash "$KSKILL_HOME/.github/scripts/kskill-flutter-sdk-defaults.sh" "$old_root" "$new_root" . | tee "$RUNNER_TEMP/report/defaults.md"
+
+      - name: Run the versions.sh audit
+        run: |
+          set -uo pipefail
+          # Informational: a source that does not answer shows UNKNOWN in the report, it never stops the PR.
+          timeout 180 bash "$KSKILL_HOME/scripts/kskill-versions.sh" > "$RUNNER_TEMP/report/versions.md" 2>&1 ||
+            echo "(versions.sh exited $?)" >> "$RUNNER_TEMP/report/versions.md"
+          cat "$RUNNER_TEMP/report/versions.md"
+
+      - name: Fetch the release notes
+        run: |
+          set -uo pipefail
+          # The hotfix sections of CHANGELOG.md after the old version, up to the new one.
+          if curl -fsSL --retry 3 --max-time 30 "https://raw.githubusercontent.com/flutter/flutter/$NEW/CHANGELOG.md" -o "$RUNNER_TEMP/changelog.md"; then
+            awk -v old="$OLD" -v new="$NEW" '
+              function cmp(a, b,   x, y, i) {
+                split(a, x, "."); split(b, y, ".")
+                for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) return -1; if (x[i] + 0 > y[i] + 0) return 1 }
+                return 0
+              }
+              /^## / { on = 0; next }
+              /^### \[[0-9]+\.[0-9]+\.[0-9]+\]/ { v = $0; sub(/^### \[/, "", v); sub(/\].*/, "", v); on = (cmp(v, old) > 0 && cmp(v, new) <= 0) }
+              on' "$RUNNER_TEMP/changelog.md" > "$RUNNER_TEMP/report/notes.md"
+          else
+            echo "::warning::CHANGELOG.md at $NEW could not be fetched."
+            : > "$RUNNER_TEMP/report/notes.md"
+          fi
+
+      - name: Analyze
+        id: analyze
+        if: steps.pubget.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          flutter analyze 2>&1 | tee "$RUNNER_TEMP/report/analyze.log"
+
+      - name: Run the tests
+        id: test
+        if: steps.pubget.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          flutter test 2>&1 | tee "$RUNNER_TEMP/report/test.log"
+
+      - name: Push the branch
+        id: push
+        run: |
+          set -euo pipefail
+          git config user.name "$BOT_NAME"
+          git config user.email "$BOT_EMAIL"
+          git switch -C "$BRANCH"
+          files=("$SOURCE" pubspec.yaml pubspec.lock)
+          while IFS= read -r p; do files+=("$p/pubspec.lock"); done < <(jq -r '.[]' <<<"$PACKAGES")
+          # Tracked files only: a package may keep its pubspec.lock out of git.
+          for f in "${files[@]}"; do
+            if git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then git add -- "$f"; fi
+          done
+          git diff --cached --stat
+          git commit -m "fix(deps): Flutter SDK $OLD → $NEW" \
+            -m "Opened by kskill-inbox.yml (refresh-flutter): the latest stable in Flutter's release feed. The pin and the lockfiles only."
+          # Force-push: the plan job only gets here when every commit on the branch is this job's.
+          git push --force origin "$BRANCH"
+          # Places that still name the old version, for the person to judge (docs, scripts, CI of other tools).
+          # Not: lockfiles, kheona-skill's copies, and history files, where an old version is the record.
+          git grep -n -F -e "$OLD" -- . ':!*.lock' ':!.github/*/kskill-*' ':!*CHANGELOG*' ':!*HISTORY*' \
+            > "$RUNNER_TEMP/report/mentions.txt" || true
+
+      - name: Open or update the PR
+        if: steps.push.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PUBGET: ${{ steps.pubget.outcome }}
+          ANALYZE: ${{ steps.analyze.outcome }}
+          TEST: ${{ steps.test.outcome }}
+          TOOLCHAIN: ${{ steps.toolchain.outputs.code }}
+        run: |
+          set -euo pipefail
+          r="$RUNNER_TEMP/report"
+          passed=false
+          if [ "$PUBGET" = success ] && [ "$ANALYZE" = success ] && [ "$TEST" = success ]; then passed=true; fi
+          mark() { case "$1" in success) echo "passed" ;; failure) echo "**failed**" ;; *) echo "not run" ;; esac; }
+          tail_of() { # tail_of <title> <log>
+            [ -s "$2" ] || return 0
+            echo "<details open><summary>$1: last 60 lines</summary>"; echo; echo '```'; tail -n 60 "$2"; echo '```'; echo; echo '</details>'
+          }
+          old_mm=${OLD%.*} new_mm=${NEW%.*}
+          lock_changed=$(git diff --name-only HEAD~1 -- '*pubspec.lock' | paste -sd ' ' -)
+          # shellcheck disable=SC2016 # why: backticks are Markdown in the PR body, not command substitution
+          {
+            echo "## Flutter $OLD → $NEW"
+            echo
+            echo "The latest **stable** in Flutter's release feed (released $RELEASED), shipping **Dart $DART**. Pin: \`$SOURCE\`."
+            echo
+            echo "Release notes: [GitHub release $NEW](https://github.com/flutter/flutter/releases/tag/$NEW) · [CHANGELOG](https://github.com/flutter/flutter/blob/$NEW/CHANGELOG.md) · [breaking changes](https://docs.flutter.dev/release/breaking-changes)"
+            if [ "$old_mm" != "$new_mm" ]; then
+              echo "· **a new minor**: [Flutter $new_mm.0 release notes](https://docs.flutter.dev/release/release-notes/release-notes-$new_mm.0)"
+            fi
+            echo
+            echo '**Not merged automatically.** No `automerge` label, and `Kheona Skill · PR` never merges this branch: a person reviews the checklist below and merges.'
+            echo
+            echo '### Verification in the job that opened it'
+            echo
+            echo "- \`flutter pub get\` (root and local packages): $(mark "$PUBGET")$([ -n "$lock_changed" ] && echo "; lockfiles moved: \`$lock_changed\`" || echo "; no lockfile change")"
+            echo "- \`flutter analyze\`: $(mark "$ANALYZE")"
+            echo "- \`flutter test\`: $(mark "$TEST")"
+            case "${TOOLCHAIN:-}" in
+              0) echo "- Android toolchain: in sync with the new SDK" ;;
+              1) echo "- Android toolchain: **drifted from the new SDK**: \`Kheona Skill · CI\` fails on this PR until the triple below is set on this branch" ;;
+              "") echo "- Android toolchain: not checked (no android/, or \`workflows.ci.androidToolchain\` is false)" ;;
+              *) echo "- Android toolchain: **the check could not run** (exit $TOOLCHAIN)" ;;
+            esac
+            if [ "$passed" != true ]; then
+              echo; echo '**Not verified: a draft for a person.**'; echo
+              tail_of '<code>flutter pub get</code>' "$r/pubget.log"
+              [ "$ANALYZE" = failure ] && tail_of '<code>flutter analyze</code>' "$r/analyze.log"
+              [ "$TEST" = failure ] && tail_of '<code>flutter test</code>' "$r/test.log"
+              if grep -qiE 'SDK version|requires (the )?(Flutter|Dart) SDK' "$r/pubget.log" 2>/dev/null; then
+                echo; echo "The resolution failed on an SDK constraint: an \`environment:\` constraint (or a package's) must be raised for Dart $DART. This job never edits them."
+              fi
+            fi
+            echo
+            echo '### `environment:` constraints'
+            echo
+            if git diff --quiet HEAD~1 -- pubspec.yaml; then echo 'Unchanged:'; else echo 'Only the exact Flutter pin moved:'; fi
+            echo; echo '```yaml'; awk '/^environment:/ { e = 1; print; next } e && /^[^[:space:]]/ { exit } e && NF' pubspec.yaml; echo '```'
+            echo
+            echo '### Android toolchain: the triple is read off the new SDK'
+            echo
+            if [ -s "$r/toolchain.txt" ]; then echo '```'; cat "$r/toolchain.txt"; echo '```'; else echo 'Not checked.'; fi
+            echo
+            echo '### What the new SDK sets'
+            echo
+            cat "$r/defaults.md"
+            echo
+            if [ -s "$r/notes.md" ]; then
+              echo "### Hotfixes after $OLD (CHANGELOG.md)"; echo; cat "$r/notes.md"; echo
+            fi
+            echo '### Checklist for the person'
+            echo
+            if [ "${TOOLCHAIN:-}" = 1 ]; then
+              echo '- [ ] Set the Android triple to the "SDK expects" column above, all three together (`android/gradle/wrapper/gradle-wrapper.properties`, `android/settings.gradle(.kts)`), then `flutter build apk --debug`'
+            fi
+            echo '- [ ] Android: every row marked *changed* in the table above. `flutter.*` settings follow the SDK by themselves; a number pinned in `android/app/build.gradle(.kts)` is checked against the new SDK default, and `targetSdk` against Play'"'"'s target-API deadline for new releases'
+            echo '- [ ] iOS: the Xcode the delivery selects (`workflows.cd.ios.xcode`, or the runner image default) is at least the SDK'"'"'s required Xcode; the app'"'"'s `IPHONEOS_DEPLOYMENT_TARGET` is not below the template'"'"'s'
+            echo "- [ ] Store builds of this branch on both platforms (iOS needs macOS: run them locally or through the delivery workflow); nothing in this job built natively"
+            echo "- [ ] The release notes: anything breaking between $OLD and $NEW$([ "$old_mm" != "$new_mm" ] && echo ", including the $new_mm.0 breaking changes")"
+            if [ -s "$r/mentions.txt" ]; then
+              echo "- [ ] Files that still name $OLD (documentation, scripts, other tools' CI):"
+              echo; echo '  ```'; head -n 30 "$r/mentions.txt" | cut -c1-160 | sed 's/^/  /'; echo '  ```'
+            fi
+            echo
+            echo '<details><summary><code>versions.sh</code> report (run on the Linux runner: no Xcode there, so its Xcode and iOS SDK machine columns are empty)</summary>'
+            echo; cat "$r/versions.md"; echo; echo '</details>'
+            echo
+            echo 'Opened by `Kheona Skill · Inbox` (kskill-inbox.yml, job refresh-flutter).'
+          } > "$RUNNER_TEMP/pr-body.full.md"
+          # GitHub refuses a body over 65536 characters; the logs and the report are what grows.
+          head -c 60000 "$RUNNER_TEMP/pr-body.full.md" > "$RUNNER_TEMP/pr-body.md"
+          if [ "$(wc -c < "$RUNNER_TEMP/pr-body.full.md")" -gt 60000 ]; then
+            printf '\n\n(Truncated: the full text is in the run summary.)\n' >> "$RUNNER_TEMP/pr-body.md"
+          fi
+          cat "$RUNNER_TEMP/pr-body.full.md" >> "$GITHUB_STEP_SUMMARY"
+          title="fix(deps): Flutter SDK $OLD → $NEW"
+          if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" != "0" ]; then
+            gh pr edit "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+            if [ "$passed" = true ]; then gh pr ready "$BRANCH" || true; else gh pr ready "$BRANCH" --undo || true; fi
+          else
+            draft=""; if [ "$passed" != true ]; then draft="--draft"; fi
+            # shellcheck disable=SC2086 # why: empty or one flag, on purpose
+            gh pr create --base "$BASE" --head "$BRANCH" $draft --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+          fi
+          # Never auto-merged: a label added by hand, or by an older version of this file, is taken off.
+          gh pr edit "$BRANCH" --remove-label automerge 2>/dev/null || true
+          if [ "$passed" != true ]; then
+            echo "::error::Flutter $NEW failed pub get, analyze or test: the PR is a draft for a person."
+            exit 1
+          fi

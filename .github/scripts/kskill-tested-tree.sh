@@ -106,7 +106,7 @@ for id in $ids; do
   if [ "$sync" = true ] && jq -e --arg r "$GH_REPO" --arg b "$DEFAULT_BRANCH" '.path == ".github/workflows/kskill-inbox.yml"
       and (.event == "repository_dispatch" or .event == "workflow_dispatch") and .repo == $r and .branch == $b' <<<"$run" >/dev/null; then
     gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
-      --jq 'any(.jobs[]; (.name | test("^([^/]+ / )?Merge the parent into the sync branch$")) and .conclusion != "skipped")' 2>/dev/null | grep -qx true || continue
+      --jq 'any(.jobs[]; (.name | test("^([^/]+ / )*Merge the parent into the sync branch$")) and .conclusion != "skipped")' 2>/dev/null | grep -qx true || continue
     url=$(jq -r .url <<<"$run")
     { echo "reused=true"; echo "run=$url"; echo "pr="; } >> "$out"
     echo "Reused: the parent's CI passed this very tree ($lookup), as the sync $url recorded: the rest of this gate is skipped." | tee -a "$summary"

@@ -62,7 +62,7 @@ app $old; out=$(run lib-v9.9.9);   check "a tag the library lacks: refused" "$?:
 app $old; out=$(LIB=org/x run lib-v1.3.0); check "another library: refused" "$?:$out" '^1:.*No dependency of package\.json is org/x'
 app $old; out=$(NPM_BROKEN=1 run lib-v1.3.0); check "a lockfile that did not follow: refused" "$?:$out" '^1:.*does not hold @org/lib'
 
-W=$HERE/.github/workflows/kskill-inbox.yml
+W=$HERE/.github/workflows/kskill-inbox-bump-lib.yml
 job=$(awk '/^  bump-lib-package:$/ { f = 1; print; next } f && /^  [a-z-]+:$/ { exit } f' "$W")
 check "inbox: the job runs this script"      "$job" 'kskill-lib-package\.sh" move'
 check "... only when the plan says package, never in a fork" "$job" "outputs.package == 'true' && \(!github.event.repository.fork\)"

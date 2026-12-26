@@ -10,7 +10,7 @@
 # Inputs from the environment (ci only): EVENT_NAME (github.event_name), CALLED ("true" under workflow_call, unused),
 # PHASE (kskill-phase.sh: in "bootstrap" a missing test or coverage:check script means no tests yet, not a failure),
 # DOCS ("true" on a pull request that changes only documentation, kskill-tested-tree.sh: the formatting check alone runs).
-# Keys: see the header of kskill-ci-node.yml (`workflows.ci`) and kskill-inbox.yml's mutation job (`workflows.mutation`).
+# Keys: see the header of kskill-ci-node.yml (`workflows.ci`) and kskill-inbox-mutation.yml (`workflows.mutation`).
 set -euo pipefail
 
 mode="${1:?usage: kskill-node-config.sh ci|mutation}"

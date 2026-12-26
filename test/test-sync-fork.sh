@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# Offline test of kskill-inbox.yml's sync-upstream job, fork side ("Merge upstream"): the step's own script, extracted
+# Offline test of kskill-inbox-sync-upstream.yml's sync-upstream job, fork side ("Merge upstream"): the step's own script, extracted
 # from the workflow, run against local repositories (the parent's HTTPS URL is redirected to a local bare repository
 # with git's insteadOf) and a fake gh. Each case reads the step's outputs and exit code.
 set -uo pipefail
@@ -16,11 +16,11 @@ check() { # check <name> <output> <grep -E pattern> [absent]
 
 # The step's script: the `run: |` block after `- name: Merge upstream`, up to the next blank line, de-indented.
 awk '/- name: Merge upstream/ { f = 1 } f && /run: \|/ { r = 1; next } r && /^$/ { exit } r { sub(/^          /, ""); print }' \
-  "$HERE/.github/workflows/kskill-inbox.yml" > "$T/merge.sh"
+  "$HERE/.github/workflows/kskill-inbox-sync-upstream.yml" > "$T/merge.sh"
 [ -s "$T/merge.sh" ] || { echo "FAIL could not extract the Merge upstream script"; exit 1; }
 # The next step's: `- name: Fast-forward to the parent`.
 awk '/- name: Fast-forward to the parent/ { f = 1 } f && /run: \|/ { r = 1; next } r && /^$/ { exit } r { sub(/^          /, ""); print }' \
-  "$HERE/.github/workflows/kskill-inbox.yml" > "$T/ff.sh"
+  "$HERE/.github/workflows/kskill-inbox-sync-upstream.yml" > "$T/ff.sh"
 [ -s "$T/ff.sh" ] || { echo "FAIL could not extract the Fast-forward script"; exit 1; }
 grep -q merge-upstream "$T/ff.sh" && { echo "FAIL the fast-forward still calls merge-upstream (403 on a private parent under another owner)"; exit 1; }
 

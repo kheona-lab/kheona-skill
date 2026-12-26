@@ -1,7 +1,7 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
 // not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // what this mutation run mutates. Only the files changed since the last successful run, from the repository's
-// root, by the inbox's mutation-setup job (kskill-inbox.yml) (full history checked out):
+// root, by the inbox's mutation-setup job (kskill-inbox-mutation.yml) (full history checked out):
 //   node .github/scripts/kskill-mutation-scope.mjs --config <stryker config> [--base <sha>]
 // The base is the commit of the newest unexpired `mutation-base` artifact on this branch (the mutation job uploads it
 // after a green Stryker run), read with GH_TOKEN (actions: read) from GH_REPO; --base names it instead.
