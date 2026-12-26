@@ -159,6 +159,7 @@ done
 holders() { ruby -ryaml -e 'puts YAML.load_file(ARGV[0])["jobs"].select { |_, j| j.to_s.include?(ARGV[1]) }.keys.join(" ")' "$W" "$1"; }
 check "Claude's token reaches one job" "$(holders 'secrets.CLAUDE_CODE_OAUTH_TOKEN }}')" '^investigate$'
 check "Sentry's token reaches one job" "$(holders 'secrets.SENTRY_AUTH_TOKEN')" '^collect$'
+check "the job the doctor knows the run by" "$(y "w['jobs']['collect']['name']")" '^Triage Sentry issues$'
 check "publish runs no code of the repository" "$(y "w['jobs']['publish'].to_s.scan(/toolchain|npm |flutter |pipenv/).size")" '^0$'
 
 echo "sentry-fix: $pass passed, $failed failed"

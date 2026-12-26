@@ -52,7 +52,7 @@ env:
 
 jobs:
   collect:
-    name: List the Sentry issues
+    name: Triage Sentry issues   # the doctor and the map know an inbox run by this name
     runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 20
     permissions:
