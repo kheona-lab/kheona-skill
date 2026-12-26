@@ -23,7 +23,7 @@ fm=$(awk 'NR==1 && $0!="---"{exit} NR>1 && $0=="---"{exit} NR>1{print}' "$HERE/S
 check "SKILL.md frontmatter: name kheona" "$fm" '^name: kheona$'
 check "SKILL.md frontmatter: a description" "$fm" '^description: .{40,}'
 broken=""
-for md in "$HERE/SKILL.md" "$HERE"/stacks/*.md "$HERE"/docs/*.md "$HERE/README.md"; do
+for md in "$HERE/SKILL.md" "$HERE"/rules/*.md "$HERE"/stacks/*.md "$HERE"/docs/*.md "$HERE/README.md"; do
   dir=$(dirname "$md")
   while IFS= read -r link; do
     target=${link%%#*}
@@ -34,6 +34,16 @@ done
 [ -z "$broken" ] && ok "every relative markdown link resolves" || bad "every relative markdown link resolves" "$broken"
 for f in "$HERE"/stacks/*.md; do
   check "stack file names a K-section: ${f##*/}" "$(cat "$f")" '^## K1'
+done
+
+# SKILL.md is loaded whole at each use, so it holds an index only: the rules' text is in rules/, read when needed.
+size=$(wc -c < "$HERE/SKILL.md" | tr -d ' ')
+[ "$size" -le 15000 ] && ok "SKILL.md stays a core (under 5,000 tokens)" || bad "SKILL.md stays a core: $size bytes, at most 15000 (move text to rules/)"
+for n in 1 2 3 4 5 6 7 8; do
+  index=$(grep -oE "^- \*\*K$n\.[0-9]+a?\*\*" "$HERE/SKILL.md" | tr -d -- '-* ')
+  text=$(grep -oE "^- \*\*K$n\.[0-9]+a? " "$HERE/rules/k$n.md" | tr -d -- '-* ')
+  [ -n "$text" ] && [ "$index" = "$text" ] && ok "K$n: the index and rules/k$n.md list the same rules" \
+    || bad "K$n: the index and rules/k$n.md list the same rules" "$(diff <(echo "$index") <(echo "$text"))"
 done
 
 # --- enforce.sh ---------------------------------------------------------------------------------------------------
