@@ -10,6 +10,7 @@ Each shared workflow's header comment lists the keys it reads, their types and d
 | `role` | `project` | `project`, `library`, `template` or `infra` |
 | `phase` | `established` | `bootstrap` refuses the first release and reports the coverage floor without enforcing it |
 | `workflows.automerge.enabled` | `true` | `false` stops merging automation PRs |
+| `workflows.canary` | `false` | `true`: this repository takes each kheona-skill release first (Tuesday, full gate, Claude's review); the others of its stack follow on the next Renovate run after it merged, checked by rule instead of by Claude. One per stack (with several, the slowest decides), one whose update merges by itself. A stack with no canary: each of its repositories weekly |
 | `workflows.ci.skip.<check>` | none | Turns a check off; the value is the reason |
 | `workflows.ci.checks` | `[]` | Flutter: repository commands run after analyze, each must exit 0. A command, or `{"run", "paths"}`: with `paths` (bash patterns, `*` crossing `/`), a pull request runs it only when it changes a matching file; every other run, or a PR whose files cannot be listed, runs it |
 | `workflows.ci.coverageReport` | `false` | Flutter: `flutter test --coverage` and the `coverage-lcov` artifact (which files no test imports). Never a gate; off by default, it nearly doubles the suite's time |

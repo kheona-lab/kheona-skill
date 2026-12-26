@@ -110,6 +110,9 @@ check "marked ready by a person: never merged automatically"       "$(cat "$FAKE
 reset; review ok > /dev/null
 check "ok: the verdict line, nothing dispatched"                   "$(cat "$FAKE/body")" "^<!-- kskill-claude-review-verdict: ok $HEAD -->$"
 check "ok: nothing dispatched (the merge job runs next)"           "$(cat "$FAKE/log")" '^dispatch' absent
+reset; review ok CHECKED=v2.1.0 > /dev/null
+check "a kheona-skill update checked by rule: the comment says so" "$(cat "$FAKE/body")" '^\*\*Checked by rule, kheona-skill v2\.1\.0: OK to merge\*\*'
+check "... the merge reads the same verdict line"                  "$(cat "$FAKE/body")" "^<!-- kskill-claude-review-verdict: ok $HEAD -->$"
 reset; (cd "$T" && env PATH="$T/bin:$PATH" FAKE="$FAKE" GH_REPO=o/r NUMBER=7 HEAD_SHA=$HEAD OUTCOME=failure RESULT= \
   EVENT_ACTION=synchronize DEFAULT_BRANCH=main RUN_URL=u GITHUB_STEP_SUMMARY=/dev/null bash -e comment.sh > "$T/out" 2>&1)
 check "failed: the verdict line says failed"                       "$(cat "$FAKE/body")" "^<!-- kskill-claude-review-verdict: failed $HEAD -->$"

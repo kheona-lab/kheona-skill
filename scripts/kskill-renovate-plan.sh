@@ -13,6 +13,8 @@
 #   - kheona-skill's PR writes the callers again (postUpgradeTasks, once per branch): Renovate moves their pins, then
 #     scripts/kskill-callers-regenerate.mjs runs the generator of the version they now name. allowedCommands allows
 #     that one command, exactly, and nothing else;
+#   - a kheona-skill release goes to each stack's canary first, then to the others: scripts/kskill-canary-rules.sh, over
+#     every repository even when REPOSITORIES narrows the run (the doctor dispatches it so);
 #   - the commits are the App's; DRY_RUN=full turns Renovate's dryRun on.
 # Usage: kskill-renovate-plan.sh <out-dir>
 # Env: KSKILL_APP_TOKENS (tokens.json of .github/scripts/kskill-app-tokens.mjs), REPOSITORIES (optional, space-separated),
@@ -29,10 +31,11 @@ token_of() { jq -r --arg o "${1,,}" '.[$o] // empty' "$KSKILL_APP_TOKENS"; }
 api() { curl -fsS ${1:+-H "Authorization: Bearer $1"} "https://api.github.com/$2" 2>/dev/null; }
 raw() { curl -fsS -H "Authorization: Bearer $1" -H 'Accept: application/vnd.github.raw' "https://api.github.com/repos/$2/contents/$3"; }
 
+listed=$(bash "$HERE/kskill-repos.sh" --topic kheona-skill --forks exclude) || listed=''
 if [ -n "${REPOSITORIES:-}" ]; then
   read -r -a repos <<<"$REPOSITORIES"
 else
-  mapfile -t repos < <(bash "$HERE/kskill-repos.sh" --topic kheona-skill --forks exclude; [ -z "$SKILL_REPO" ] || echo "$SKILL_REPO")
+  mapfile -t repos < <([ -z "$listed" ] || echo "$listed"; [ -z "$SKILL_REPO" ] || echo "$SKILL_REPO")
 fi
 
 # The App's commits and its Dependency Dashboard: Renovate finds its own issues by this login, so it must be the App's.
@@ -69,6 +72,11 @@ for r in "${repos[@]}"; do
   fi
 done
 
+canary=''
+[ -z "$listed" ] || canary=$(bash "$HERE/kskill-canary-rules.sh" <<<"$listed") || canary=''
+jq -e '.rules | type == "array"' <<<"${canary:-null}" >/dev/null 2>&1 ||
+  canary='{"rules": [], "notes": ["kheona-skill: the canaries could not be read, every repository weekly."]}'
+
 echo '## Renovate plan'
 echo
 if [ "$behind" -gt 0 ]; then
@@ -77,11 +85,13 @@ if [ "$behind" -gt 0 ]; then
   echo
 fi
 echo "lib's packages left to bump-lib in $(jq length <<<"$consumers") consumer(s): $(jq -r 'join(", ")' <<<"$consumers")"
+echo
+jq -r '.notes[] | "- " + .' <<<"$canary"
 owners='[]'
 for owner in $(printf '%s\n' "${repos[@]}" | cut -d/ -f1 | sort -fu); do
   [ -n "$(token_of "$owner")" ] || { echo "- $owner: the App is not installed there, skipped"; continue; }
   mine=$(printf '%s\n' "${repos[@]}" | awk -F/ -v o="$owner" 'tolower($1) == tolower(o)' | jq -Rnc '[inputs]')
-  jq -n --argjson repos "$mine" --argjson consumers "$consumers" --argjson pkgs "$lib_packages" --arg dry "${DRY_RUN:-}" --arg bot "$BOT" --arg author "$BOT <$BOT_ID+$BOT@users.noreply.github.com>" --arg regen "$regen_cmd" '{
+  jq -n --argjson repos "$mine" --argjson consumers "$consumers" --argjson pkgs "$lib_packages" --arg dry "${DRY_RUN:-}" --arg bot "$BOT" --arg author "$BOT <$BOT_ID+$BOT@users.noreply.github.com>" --arg regen "$regen_cmd" --argjson canary "$canary" '{
     platform: "github",
     username: $bot,
     gitAuthor: $author,
@@ -98,7 +108,8 @@ for owner in $(printf '%s\n' "${repos[@]}" | cut -d/ -f1 | sort -fu); do
       postUpgradeTasks: { commands: [$regen], executionMode: "branch", fileFilters: [".github/workflows/kskill-*.yml", ".github/workflows/kskill-*.yaml", "renovate.json"] } }]
       + (if ($consumers | length) == 0 then [] else [{
       description: "lib rule 1: a lib consumer keeps every package lib names at lib'"'"'s exact version; the inbox job bump-lib moves them.",
-      matchRepositories: $consumers, matchPackageNames: $pkgs, enabled: false }] end))
+      matchRepositories: $consumers, matchPackageNames: $pkgs, enabled: false }] end)
+      + [$canary.rules[] | .matchRepositories |= map(select(. as $r | $repos | index($r))) | select(.matchRepositories != [])])
   } + (if $dry == "" then {} else {dryRun: $dry} end)' > "$OUT/renovate-$owner.json"
   owners=$(jq -c --arg o "$owner" '. + [$o]' <<<"$owners")
   echo "- $owner: $(jq -r 'join(", ")' <<<"$mine")"
