@@ -12,7 +12,7 @@
 #     { "ok": bool, "skipped": "<reason>" | null, "version": "<gitleaks version>",
 #       "findings": [{ "path", "line", "rule", "fingerprint" }] }   (never the secret, never the matching line)
 # Off with .kheona.json `workflows.ci.skip.secretScan`, its value the reason (a non-empty string).
-# Findings only warn before SECRETS_FAILS (UTC), then fail. Exit 2: gitleaks could not run.
+# Any finding fails (exit 1). Exit 2: gitleaks could not run.
 # Env: KSKILL_GITLEAKS, a gitleaks binary to use instead of downloading the pinned one (tests); KSKILL_CACHE, where the
 #      download is kept (default ${XDG_CACHE_HOME:-$HOME/.cache}/kheona).
 # shellcheck disable=SC2034  # why: the GITLEAKS_SHA256_* pins are read by name in gitleaks_bin (${!sum})
@@ -23,8 +23,6 @@ GITLEAKS_SHA256_linux_x64=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca
 GITLEAKS_SHA256_linux_arm64=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
 GITLEAKS_SHA256_darwin_arm64=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
 GITLEAKS_SHA256_darwin_x64=dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709
-# The scan started 2026-10-28: its findings only warn before this day (UTC), then fail.
-SECRETS_FAILS=2026-11-11
 
 JSON=false
 if [ "${1:-}" = --json ]; then JSON=true; shift; fi
@@ -91,13 +89,10 @@ jq -c '[.[] | {path: (.File | sub("^\\./"; "")), line: .StartLine, rule: .RuleID
 n=$(jq length "$FOUND")
 if [ "$n" = 0 ]; then say "Secret scan (gitleaks $GITLEAKS_VERSION): nothing found"; doc true "" "$FOUND"; exit 0; fi
 
-fails=$(jq -n --arg d "$SECRETS_FAILS" '$d + "T00:00:00Z" | fromdateiso8601')
-if [ "$(date +%s)" -lt "$fails" ]; then level=warning; tail=" (an error from $SECRETS_FAILS)"; else level=error; tail=""; fi
 # One annotation per file (a generated data file can match thousands of times): its count, rules and first lines.
 while IFS=$'\t' read -r p l c r ls; do
-  annotate "$level" "$p" "$l" "gitleaks: $c credential(s) committed here (rule $r; line $ls). A real one moves to the environment (the deployment's Secret, the local .env) and is rotated, since the history keeps it; a false positive goes in .gitleaks.toml [allowlist] (a path or regex) or .gitleaksignore (<path>:<rule>:<line>) with the reason$tail"
+  annotate error "$p" "$l" "gitleaks: $c credential(s) committed here (rule $r; line $ls). A real one moves to the environment (the deployment's Secret, the local .env) and is rotated, since the history keeps it; a false positive goes in .gitleaks.toml [allowlist] (a path or regex) or .gitleaksignore (<path>:<rule>:<line>) with the reason"
 done < <(jq -r 'group_by(.path)[] | [.[0].path, .[0].line, length, ([.[].rule] | unique | join(", ")),
   (([.[].line] | .[:10] | map(tostring) | join(", ")) + (if length > 10 then ", ..." else "" end))] | @tsv' "$FOUND")
-say "Secret scan (gitleaks $GITLEAKS_VERSION): $n finding(s) in $(jq '[.[].path] | unique | length' "$FOUND") file(s), see the annotations$tail"
-if [ "$level" = error ]; then doc false "" "$FOUND"; exit 1; fi
-doc true "" "$FOUND"; exit 0
+say "Secret scan (gitleaks $GITLEAKS_VERSION): $n finding(s) in $(jq '[.[].path] | unique | length' "$FOUND") file(s), see the annotations"
+doc false "" "$FOUND"; exit 1

@@ -27,7 +27,8 @@ Each shared workflow's header comment lists the keys it reads, their types and d
 
 ## The skill's hooks (`enforce.sh`)
 
-Read by `enforce.sh` only (SKILL.md, Enforcement); CI ignores them, `phase` excepted.
+Read by `enforce.sh` only (SKILL.md, Enforcement); CI ignores them, `phase` excepted. Write a key only where it differs from its
+default: `"blocking": false` or a `tiers` set to `true` changes nothing.
 
 | Key | Default | Meaning |
 |---|---|---|
