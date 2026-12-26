@@ -40,6 +40,10 @@ export const WORKFLOWS = {
   'kskill-claude.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read' } },
   'kskill-deploy.yml': { permissions: { contents: 'write' } },
   'kskill-guard.yml': { permissions: {}, tokens: true },
+  'kskill-inbox-bump-lib.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read', workflows: 'write' } },
+  'kskill-inbox-mutation.yml': READ_ONLY,
+  'kskill-inbox-refresh-flutter.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read', workflows: 'write' } },
+  'kskill-inbox-sync-upstream.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read', workflows: 'write' }, tokens: true },
   'kskill-inbox.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read', workflows: 'write' }, tokens: true },
   'kskill-pr.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read', workflows: 'write' } },
   'kskill-release-please.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'write', checks: 'read', workflows: 'write' }, tokens: true },
@@ -48,6 +52,9 @@ export const WORKFLOWS = {
   // A library fork pushes its parent's release tags; the commits they name may differ in their workflow files.
   'kskill-sync-upstream.yml': { permissions: { contents: 'write', workflows: 'write' }, tokens: true },
 };
+// Files that asked in a release still in use somewhere: before v2.28.0 every inbox job ran from kskill-inbox.yml. Remove
+// the entry above, and this one, once every caller has moved.
+export const FORMER = ['kskill-inbox.yml'];
 const lower = (level, max) => (LEVELS[level] > LEVELS[max] ? max : level);
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

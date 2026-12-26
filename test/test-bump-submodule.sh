@@ -75,14 +75,14 @@ check "relative ../../org/sdk.git: that owner's repository" "$(git -C "$T/app/pa
 
 # Wiring: the inbox's Flutter bump job runs it and the CI's checks; release-please notifies with every released tag.
 W=$HERE/.github/workflows
-job=$(awk '/^  bump-lib-flutter:$/ { f = 1; print; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox.yml")
+job=$(awk '/^  bump-lib-flutter:$/ { f = 1; print; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox-bump-lib.yml")
 check "inbox: a Flutter bump job"                    "$job" 'kskill-bump-submodule\.sh'
-plan=$(awk '/^  bump-lib-plan:$/ { f = 1; print; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox.yml")
-check "... after the plan, started by the library's release notice" "$job:$plan" "needs: bump-lib-plan.*github.event.action == 'lib-released'"
+plan=$(awk '/^  bump-lib-plan:$/ { f = 1; print; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox-bump-lib.yml")
+check "... after the plan, started by the library's release notice" "$job:$plan:$(cat "$W/kskill-inbox.yml")" "needs: bump-lib-plan.*github.event.action == 'lib-released'"
 check "... for a Flutter repository only"            "$job" "needs.bump-lib-plan.outputs.stack == 'flutter'"
 check "... never in a fork"                          "$job" '!github.event.repository.fork'
 check "... analyze and test before the PR"           "$job" 'flutter analyze.*flutter test|flutter test'
-check "the Node bump job skips a Flutter repository" "$(awk '/^  bump-lib:$/ { f = 1; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox.yml" | grep -c "needs.bump-lib-plan.outputs.stack != 'flutter' && needs.bump-lib-plan.outputs.package != 'true'")" '^1$'
+check "the Node bump job skips a Flutter repository" "$(awk '/^  bump-lib:$/ { f = 1; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox-bump-lib.yml" | grep -c "needs.bump-lib-plan.outputs.stack != 'flutter' && needs.bump-lib-plan.outputs.package != 'true'")" '^1$'
 rp=$(cat "$W/kskill-release-please.yml")
 check "release-please: every released tag, a component's included" "$rp" "paths_released"
 check "... the notice names the released repository" "$rp" 'LIBRARY="\$GITHUB_REPOSITORY" bash "\$KSKILL_HOME/\.github/scripts/kskill-notify-release\.sh"'

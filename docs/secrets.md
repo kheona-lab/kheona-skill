@@ -85,4 +85,4 @@ A caller grants `id-token: write`: the broker and AWS both use the job's OIDC id
 fork can be read from any other by its SHA, under any owner. So a fork's `.kheona.json` is its parent's, byte for byte,
 and what makes it this owner's deployment (account, roles, ECR repository, cluster, namespaces, platform) is its
 `KSKILL_CD` variable; its notes live in its owner's own repositories. A template ships the deploy caller its forks
-use, and the upstream sync fast-forwards a fork that carries no commit (`kskill-inbox.yml`, sync-upstream).
+use, and the upstream sync fast-forwards a fork that carries no commit (`kskill-inbox-sync-upstream.yml`, sync-upstream).

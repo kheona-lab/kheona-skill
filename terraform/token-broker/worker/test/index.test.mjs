@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, createSign } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { handle, decide, WORKFLOWS } from '../index.mjs';
+import { handle, decide, WORKFLOWS, FORMER } from '../index.mjs';
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const app = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -117,7 +117,8 @@ test('a shared workflow the broker does not know is refused', async () => {
 test('every shared workflow that asks the broker is known to it, and only those', () => {
   const dir = new URL('../../../../.github/workflows/', import.meta.url);
   const asks = readdirSync(dir).filter((f) => /^kskill-/.test(f) && /broker-url:|KSKILL_TOKEN_BROKER_URL: \$/.test(readFileSync(new URL(f, dir), 'utf8')));
-  assert.deepEqual(Object.keys(WORKFLOWS).sort(), asks.sort());
+  assert.deepEqual(Object.keys(WORKFLOWS).filter((f) => !FORMER.includes(f)).sort(), asks.sort());
+  for (const f of FORMER) assert.ok(!asks.includes(f), `${f} asks again: no longer former`);
 });
 test('a key that is not PKCS#8 fails closed and says nothing of it', async () => {
   const r = await handle(new Request('https://b/token', { method: 'POST', headers: { authorization: `Bearer ${oidc()}` } }), { ...env, KSKILL_APP_PRIVATE_KEY: '-----BEGIN RSA PRIVATE KEY-----' }, fake, now);

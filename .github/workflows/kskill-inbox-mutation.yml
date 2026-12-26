@@ -1,0 +1,265 @@
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
+# not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# Trigger: called by kskill-inbox.yml (job mutation): the doctor's dispatch, every 2 weeks, where workflows.mutation is set
+# Purpose: mutation testing of what changed since the last green run
+# Effect: a report
+# mutation testing with StrykerJS: every 2 weeks, dispatched by the Kheona doctor (no schedule of its own: the
+# doctor is the one scheduler), and by hand. A report, never a PR gate: not called from CI, never a required check. Read the survivors in the
+# `mutation-report` artifact; the run summary gives the counts and lists them.
+# The scope is the repository's: `mutate` in its Stryker config, which must exist and be non-empty. A run that
+# does not fit its timeout is a reason to narrow `mutate`, not to raise the timeout.
+# Only what changed : the files
+# of that scope added or modified since the commit of the last green run (its `mutation-base` artifact, 90 days) are
+# passed to Stryker as --mutate (.github/scripts/kskill-mutation-scope.mjs); none changed: Stryker does not start.
+# The full scope when there is no such run, its commit left this branch's history, or the Stryker config changed.
+# Fresh run by default: with the `command` runner (node --test) Stryker sees one opaque test and reuses every
+# unchanged mutant's verdict, so a restored incremental file would keep a mutant "Survived" after the test that
+# kills it lands. `incremental: true` restores it only while the tests, the lockfile, the lib pointer and the
+# Stryker config are byte-identical.
+#
+# .kheona.json, all optional (`workflows.mutation`):
+#   script          string   "mutation"  npm script that runs `stryker run`.
+#   concurrency     integer  (config's)  passed as `-- --concurrency N`; absent = the Stryker config's value.
+#   incremental     boolean  false       restore/save the incremental file, keyed as above.
+#   testsDir        string   "tests"     directory hashed into the incremental key.
+#   reportPath      string   "reports/mutation/"  uploaded as `mutation-report`; its mutation.json feeds the summary.
+#   timeoutMinutes  integer  60          timeout of the Stryker job (GitHub's ceiling is 360).
+# Also read from `workflows.ci`: env, mongoDownload, libPath (see kskill-ci-node.yml).
+# Off in the bootstrap phase (.kheona.json `phase`, kskill-phase.sh): the run ends after reading it.
+# Variable: KSKILL_TOKEN_BROKER_URL (the token broker), required only when .gitmodules exists:
+# a read-only token clones the private lib submodule.
+name: Kheona Skill · Inbox · mutation
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  KSKILL_BOT: ${{ vars.KSKILL_BOT }}
+  KSKILL_LIB_REPO: ${{ vars.KSKILL_LIB_REPO }}
+
+jobs:
+  mutation-setup:
+    name: Read the configuration
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    # actions: read lists the `mutation-base` artifacts (the last green run's commit).
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: kskill-mutation-${{ github.ref }}
+      cancel-in-progress: false
+    timeout-minutes: 5
+    outputs:
+      phase: ${{ steps.phase.outputs.phase }}
+      timeout: ${{ steps.config.outputs.timeout }}
+      node_version_file: ${{ steps.config.outputs.node_version_file }}
+      submodules: ${{ steps.config.outputs.submodules }}
+      has_lib: ${{ steps.config.outputs.has_lib }}
+      lib_path: ${{ steps.config.outputs.lib_path }}
+      env_json: ${{ steps.config.outputs.env_json }}
+      mongo: ${{ steps.config.outputs.mongo }}
+      script: ${{ steps.config.outputs.script }}
+      concurrency: ${{ steps.config.outputs.concurrency }}
+      incremental: ${{ steps.config.outputs.incremental }}
+      incremental_file: ${{ steps.config.outputs.incremental_file }}
+      incremental_key: ${{ steps.config.outputs.incremental_key }}
+      report_path: ${{ steps.config.outputs.report_path }}
+      scope: ${{ steps.scope.outputs.mode }}
+      mutate: ${{ steps.scope.outputs.mutate }}
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # the diff since the last green run's commit
+
+      - name: Read the phase
+        id: phase
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-phase.sh"
+
+      # fail in seconds with a readable message. The value is never printed.
+      - name: Check the secrets
+        if: steps.phase.outputs.phase == 'established' && hashFiles('.gitmodules') != ''
+        env:
+          BROKER: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: |
+          if [ -z "$BROKER" ]; then
+            echo "::error::Variable KSKILL_TOKEN_BROKER_URL is not set: they clone the private submodules."
+            exit 1
+          fi
+
+      - name: Read .kheona.json
+        id: config
+        if: steps.phase.outputs.phase == 'established'
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-node-config.sh" mutation
+
+      - name: Set up Node
+        if: steps.phase.outputs.phase == 'established'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Find the files to mutate
+        id: scope
+        if: steps.phase.outputs.phase == 'established'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CONFIG: ${{ steps.config.outputs.stryker_config }}
+        run: node "$KSKILL_HOME/.github/scripts/kskill-mutation-scope.mjs" --config "$CONFIG"
+
+  mutation:
+    name: Run Stryker
+    needs: mutation-setup
+    # Skipped when no file in scope changed since the last green run: no runner, no install.
+    if: needs.mutation-setup.outputs.phase == 'established' && needs.mutation-setup.outputs.scope != 'none'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    concurrency:
+      group: kskill-mutation-${{ github.ref }}
+      cancel-in-progress: false
+    timeout-minutes: ${{ fromJSON(needs.mutation-setup.outputs.timeout) }}
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Read-only, the library repository (a private submodule).
+      - name: Mint the library token
+        id: shared
+        if: needs.mutation-setup.outputs.submodules == 'true'
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          shared: 'true'
+          permissions: '{"contents": "read"}'
+
+      - name: Check out the submodules
+        if: needs.mutation-setup.outputs.submodules == 'true'
+        env:
+          SUBMODULE_TOKEN: ${{ steps.shared.outputs.token }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-checkout-submodules.sh"
+
+      - name: Set the extra environment
+        if: needs.mutation-setup.outputs.env_json != '{}'
+        env:
+          ENV_JSON: ${{ needs.mutation-setup.outputs.env_json }}
+        run: jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "$ENV_JSON" >> "$GITHUB_ENV"
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ${{ needs.mutation-setup.outputs.node_version_file }}
+          cache: npm
+
+      - name: Cache the MongoDB binary
+        if: needs.mutation-setup.outputs.mongo == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json', format('{0}/package-lock.json', needs.mutation-setup.outputs.lib_path)) }}
+
+      - name: Install the lib's dependencies
+        if: needs.mutation-setup.outputs.has_lib == 'true'
+        working-directory: ${{ needs.mutation-setup.outputs.lib_path }}
+        run: npm ci
+
+      - name: Build the lib
+        if: needs.mutation-setup.outputs.has_lib == 'true'
+        working-directory: ${{ needs.mutation-setup.outputs.lib_path }}
+        run: npm run build
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Restore the incremental result
+        if: needs.mutation-setup.outputs.incremental == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ needs.mutation-setup.outputs.incremental_file }}
+          key: kskill-stryker-${{ needs.mutation-setup.outputs.incremental_key }}-${{ github.sha }}
+          restore-keys: |
+            kskill-stryker-${{ needs.mutation-setup.outputs.incremental_key }}-
+
+      # The full suite on every mutant: a hand-picked subset turns its own omissions into findings.
+      - name: Run Stryker
+        env:
+          SCRIPT: ${{ needs.mutation-setup.outputs.script }}
+          CONCURRENCY: ${{ needs.mutation-setup.outputs.concurrency }}
+          MONGOMS_RUNTIME_DOWNLOAD: ${{ needs.mutation-setup.outputs.mongo }}
+          MUTATE: ${{ needs.mutation-setup.outputs.mutate }}
+        run: |
+          args=()
+          [ -z "$CONCURRENCY" ] || args+=(--concurrency "$CONCURRENCY")
+          [ -z "$MUTATE" ] || args+=(--mutate "$MUTATE")
+          if [ "${#args[@]}" -gt 0 ]; then npm run "$SCRIPT" -- "${args[@]}"; else npm run "$SCRIPT"; fi
+
+      # The next run mutates only what changes after this commit (kskill-mutation-scope.mjs reads it back).
+      - name: Record this commit for the next run
+        run: mkdir -p "$RUNNER_TEMP/mutation-base" && echo "$GITHUB_SHA" > "$RUNNER_TEMP/mutation-base/sha"
+
+      - name: Keep the commit for the next run
+        continue-on-error: true   # a report: an artifact quota reached fails no run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-base
+          path: ${{ runner.temp }}/mutation-base/sha
+          retention-days: 90
+
+      - name: Save the incremental result
+        if: success() && needs.mutation-setup.outputs.incremental == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ needs.mutation-setup.outputs.incremental_file }}
+          key: kskill-stryker-${{ needs.mutation-setup.outputs.incremental_key }}-${{ github.sha }}
+
+      # Counts by status, the score, and every surviving mutant, from the mutation-testing-report-schema JSON.
+      - name: Publish the mutation summary
+        if: always()
+        env:
+          REPORT_PATH: ${{ needs.mutation-setup.outputs.report_path }}
+        run: |
+          report="${REPORT_PATH%/}/mutation.json"
+          {
+            echo '## Mutation testing'
+            echo
+            if [ ! -f "$report" ]; then
+              echo "(no $report: see the Stryker step)"
+            else
+              jq -r '
+                [.files | to_entries[] | .key as $f | .value.mutants[] | . + {file: $f}] as $m
+                | ($m | map(select(.status == "Killed" or .status == "Timeout")) | length) as $detected
+                | ($m | map(select(.status == "Survived" or .status == "NoCoverage")) | length) as $undetected
+                | "Score: \(if ($detected + $undetected) > 0 then ($detected * 1000 / ($detected + $undetected) | floor) / 10 else "n/a" end)% (\($detected) detected, \($undetected) undetected)",
+                  "",
+                  "| Status | Mutants |", "|---|---|",
+                  ($m | group_by(.status)[] | "| \(.[0].status) | \(length) |"),
+                  "",
+                  "### Survivors",
+                  "",
+                  ($m | map(select(.status == "Survived" or .status == "NoCoverage"))
+                      | if length == 0 then "None." else .[] | "- `\(.file):\(.location.start.line)` \(.mutatorName) (\(.status))" end)
+              ' "$report"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the mutation report
+        continue-on-error: true   # a report: an artifact quota reached fails no run
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: ${{ needs.mutation-setup.outputs.report_path }}
+          if-no-files-found: warn

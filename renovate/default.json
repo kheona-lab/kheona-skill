@@ -184,7 +184,7 @@
       }
     },
     {
-      "description": "K1.3/K1.5: the Flutter and Dart SDKs move with the inbox's refresh-flutter job (kskill-inbox.yml), which reports the Android Gradle/AGP/Kotlin triple the SDK implies.",
+      "description": "K1.3/K1.5: the Flutter and Dart SDKs move with the inbox's refresh-flutter job (kskill-inbox-refresh-flutter.yml), which reports the Android Gradle/AGP/Kotlin triple the SDK implies.",
       "matchManagers": [
         "fvm"
       ],

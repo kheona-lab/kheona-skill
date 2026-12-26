@@ -1,0 +1,253 @@
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
+# not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# Trigger: called by kskill-inbox.yml (job sync-upstream): the parent's push notice, or a dispatch; in a fork only
+# Purpose: merges the parent into this fork
+# Effect: fast-forwards the default branch, or opens a `chore/sync-upstream` PR
+# for a repository meant to be forked; the same file plays both roles:
+#   - in the PARENT (not a fork): every push to the default branch sends `repository_dispatch`
+#     `upstream-updated` to each of its forks (listed through the GitHub API, nothing to maintain);
+#   - in a FORK: that signal or a manual run brings the parent's default branch in. A fork that carries no commit of
+#     its own (the rule: a fork's settings are Actions variables, KSKILL_CD, because every repository of a fork
+#     network shares its git data) is fast-forwarded to the parent's commits (pushed as they are):
+#     no merge commit, no PR; the push to its default branch then runs Kheona Skill · Main (the gate, and staging).
+#     A fork that still carries commits of its own gets the older path, with a warning: the parent merged into
+#     chore/sync-upstream and a PR, or an issue on a merge conflict, or when the fork shares no commit with its
+#     parent (the parent's history was rewritten: the issue says how to reset the fork). No schedule: the parent's notice is the only
+#     path, and the Kheona doctor is the safety net (a fork behind its parent with no sync PR is a map rule, whose
+#     remedy dispatches this job).
+# The fast-forward is the only push to the fork's default branch. `Kheona Skill · PR` merges a sync PR with a merge
+# commit once CI and Claude's review (OK to merge) passed it, where the fork's default branch deploys nothing to
+# production; otherwise a person merges it, because a fork's merge can deploy. In a LIBRARY fork (role "library"),
+# which nobody writes in, the sync PR merges on green CI alone. Either landing is a push, whose
+# Kheona Skill · Sync upstream run mirrors the parent's release tags and notifies the fork's organisation
+# (.github/actions/kskill-fork-release); a library fork already in sync does it here. Production stays a version tag a
+# person publishes (K2.8): neither path releases.
+# Secrets KSKILL_TOKEN_BROKER_URL (the automation App). Parent: dispatches to the forks, under any
+# owner (a token per owner, .github/scripts/kskill-app-tokens.mjs; missing: warns, notifies none), found in each
+# owner's installation by their `parent` (the forks listing shows only what the parent owner's token can see). Fork: reads the
+# parent (a read-only token of the parent's owner) and writes the fork, workflow files included (this repository's
+# token; missing: fails saying so). GITHUB_TOKEN cannot push a merge that touches .github/workflows, and a PR it opens
+# starts no CI.
+# No .kheona.json keys.
+name: Kheona Skill · Inbox · sync-upstream
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  KSKILL_BOT: ${{ vars.KSKILL_BOT }}
+  KSKILL_LIB_REPO: ${{ vars.KSKILL_LIB_REPO }}
+
+jobs:
+  sync-upstream:
+    name: Merge the parent into the sync branch
+    # Fork side: the parent's signal or a manual run (a person's, or the doctor's); never the fork's own pushes.
+    if: github.event.repository.fork && github.event_name != 'push'
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    concurrency:
+      group: kskill-sync-upstream-${{ github.event_name == 'push' && 'notify' || 'sync' }}
+      # Never cut short: it may mirror release tags, and a tag pushed without its notice is never announced.
+      cancel-in-progress: false
+    timeout-minutes: 15
+    # Every write goes through the App token; the job's own token only reads.
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      BRANCH: chore/sync-upstream
+      BASE: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      # The tokens below go to a git configuration of this job, never to the ~/.gitconfig a self-hosted runner keeps.
+      - name: Keep git's configuration to this job
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-job-gitconfig.sh"
+
+      - name: Require the App secrets
+        env:
+          BROKER: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: |
+          if [ -z "$BROKER" ]; then
+            echo "::error::Variable KSKILL_TOKEN_BROKER_URL is not set: they read the parent repository and push the sync branch, workflow files included."
+            exit 1
+          fi
+
+      - name: Find the parent
+        id: parent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          parent="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name')"
+          { echo "full=$parent"; echo "owner=${parent%%/*}"; echo "name=${parent#*/}"; } | tee -a "$GITHUB_OUTPUT"
+
+      # the App's token for this repository alone: a push, PR or merge made with it starts workflows.
+      - name: Mint the App token
+        id: app
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+
+      # Read-only, the parent alone, under its own owner's installation.
+      - name: Mint the parent's token
+        id: upstream
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          repository: ${{ steps.parent.outputs.owner }}/${{ steps.parent.outputs.name }}
+          permissions: '{"contents": "read"}'
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+          # Checkout's header would be sent to the parent too: each URL gets its own token below.
+          persist-credentials: false
+
+      - name: Merge upstream
+        id: merge
+        env:
+          UPSTREAM_TOKEN: ${{ steps.upstream.outputs.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          parent: ${{ steps.parent.outputs.full }}
+        run: |
+          # Each token through the environment, into this job's git config only: the fork's for the push, the
+          # parent's for the fetch.
+          git config --global url."https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}".insteadOf "https://github.com/${GITHUB_REPOSITORY}"
+          parent_branch="$(GH_TOKEN=$UPSTREAM_TOKEN gh api "repos/$parent" --jq '.default_branch')"
+          { echo "parent=$parent"; echo "parent_branch=$parent_branch"; } >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://x-access-token:${UPSTREAM_TOKEN}@github.com/${parent}.git"
+          git fetch --quiet upstream "$parent_branch"
+          if git merge-base --is-ancestor "upstream/$parent_branch" HEAD; then
+            echo "Already contains $parent@$parent_branch." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "status=current" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "behind=$(git rev-list --count "HEAD..upstream/$parent_branch")" >> "$GITHUB_OUTPUT"
+          # No common commit: the parent's history was rewritten (or this branch is not a fork of it). git refuses to
+          # merge unrelated histories, and nothing can be merged: a person resets the fork (Report a conflict).
+          if ! git merge-base HEAD "upstream/$parent_branch" > /dev/null; then
+            echo "::warning::This fork shares no commit with $parent@$parent_branch: its history was rewritten."
+            echo "status=unrelated" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # A fork that carries nothing of its own (its settings are Actions variables, KSKILL_CD) is the parent's
+          # branch, behind: it moves to the parent's very commits, no merge commit (whose message would name this
+          # fork's owner, readable from every repository of the fork network).
+          if git merge-base --is-ancestor HEAD "upstream/$parent_branch"; then
+            echo "status=fastforward" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          own=$(git rev-list --count --no-merges "upstream/$parent_branch..HEAD")
+          echo "own=$own" >> "$GITHUB_OUTPUT"
+          echo "::warning::This fork carries $own commit(s) of its own: a fork commits nothing (its deploy settings are the Actions variable KSKILL_CD), so the parent's commits reach it as a fast-forward. Until then, a merge PR."
+          git switch -C "$BRANCH"
+          if git merge --no-edit "upstream/$parent_branch"; then
+            echo "status=merged" >> "$GITHUB_OUTPUT"
+          elif [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
+            # A merge in progress that stopped on conflicts: name them, then leave the tree clean.
+            git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
+            git merge --abort
+            echo "status=conflict" >> "$GITHUB_OUTPUT"
+          else
+            # git refused before starting a merge: nothing to abort, and no conflict to report.
+            echo "::error::git merge refused to start (see above): no merge in progress, nothing reported."
+            exit 1
+          fi
+
+      # The fork's push below runs its gate on the very commit the parent has: where a green PR run of the parent tested
+      # that tree, this run records it (the cache entry kskill-tested-tree.sh looks for) and the fork's gate reuses it. Read
+      # here because the gate's own job may not read another repository. Unsure or refused: nothing recorded, the gate runs.
+      - name: Mint the token to read the parent's runs
+        id: runs
+        if: steps.merge.outputs.status == 'fastforward'
+        continue-on-error: true
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          repository: ${{ steps.parent.outputs.owner }}/${{ steps.parent.outputs.name }}
+          permissions: '{"contents": "read", "actions": "read"}'
+
+      - name: Look for the parent's green run of this tree
+        id: tested
+        if: steps.runs.outputs.token != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.runs.outputs.token }}
+          GH_REPO: ${{ steps.merge.outputs.parent }}
+          PARENT_BRANCH: ${{ steps.merge.outputs.parent_branch }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" parent "refs/remotes/upstream/$PARENT_BRANCH"
+
+      - name: Record the parent's result
+        if: steps.tested.outputs.reused == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.tested.outputs.key }}
+          path: ${{ steps.tested.outputs.file }}
+
+      # The parent's very commits pushed onto the default branch (workflow files included): a fast-forward, no merge
+      # commit. Not GitHub's "Sync fork" (merge-upstream): it needs this fork's token to read the parent, which a
+      # private parent under another owner's installation refuses (403). A plain push, never forced: refused when it
+      # is not a fast-forward (the branch moved meanwhile), and the next signal tries again.
+      - name: Fast-forward to the parent
+        if: steps.merge.outputs.status == 'fastforward'
+        env:
+          PARENT: ${{ steps.merge.outputs.parent }}
+          PARENT_BRANCH: ${{ steps.merge.outputs.parent_branch }}
+          BEHIND: ${{ steps.merge.outputs.behind }}
+        run: |
+          git push origin "refs/remotes/upstream/$PARENT_BRANCH:refs/heads/$BASE"
+          echo "$BASE fast-forwarded to $PARENT ($BEHIND new commit(s))." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Nothing to sync, so no push will run the fork side of Kheona Skill · Sync upstream: the parent's release notice
+      # (sent after its tag exists) is handled here. In a library fork only; elsewhere the action does nothing.
+      - name: Mirror the release tags (a library fork already in sync)
+        if: steps.merge.outputs.status == 'current'
+        uses: $/.github/actions/kskill-fork-release
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          github-token: ${{ github.token }}
+          base: ${{ github.event.repository.default_branch }}
+
+      - name: Open or update the PR
+        if: steps.merge.outputs.status == 'merged'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PARENT: ${{ steps.merge.outputs.parent }}
+          BEHIND: ${{ steps.merge.outputs.behind }}
+          OWN: ${{ steps.merge.outputs.own }}
+        run: |
+          git push --force origin "$BRANCH"
+          body="Merges ${BEHIND} new commit(s) from \`$PARENT\`. This fork carries ${OWN} commit(s) of its own: a fork should commit nothing (its deploy settings are the Actions variable KSKILL_CD), so that the parent's commits reach it as a fast-forward. Check the parent's changelog, and that this fork's own changes and configuration still hold. \`Kheona Skill · PR\` merges it (a merge commit) once CI and Claude's review pass it, where this fork's main deploys nothing to production; otherwise a person does. Opened by \`Kheona Skill · Sync upstream\`."
+          if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" != "0" ]; then
+            gh pr edit "$BRANCH" --body "$body"; exit 0
+          fi
+          gh pr create --base "$BASE" --head "$BRANCH" --title "chore: sync with upstream $PARENT" --body "$body"
+
+      - name: Report a conflict
+        if: steps.merge.outputs.status == 'conflict' || steps.merge.outputs.status == 'unrelated'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PARENT: ${{ steps.merge.outputs.parent }}
+          STATUS: ${{ steps.merge.outputs.status }}
+        run: |
+          title="Sync with upstream $PARENT needs a manual merge"
+          # shellcheck disable=SC2016 # why: backticks are Markdown in the issue body, not command substitution
+          if [ "$STATUS" = unrelated ]; then
+            body="$(printf 'This fork shares no commit with `%s`: the parent'"'"'s history was rewritten, so nothing can be merged.\n\nA fork commits nothing of its own (its deploy settings are the Actions variable `KSKILL_CD`). Once its own changes are in that variable or in the parent, reset its default branch to the parent'"'"'s and re-point its release tags to the parent'"'"'s commits of the same version; the next sync is then a fast-forward.' "$PARENT")"
+          else
+            body="$(printf 'Merging `%s` conflicts in:\n\n```\n%s\n```\n\nMerge it by hand on a branch and open a PR.' "$PARENT" "$(cat "$RUNNER_TEMP/conflicts.txt")")"
+          fi
+          number="$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')"
+          if [ -z "$number" ]; then
+            gh issue create --title "$title" --body "$body"
+          elif [ "$GITHUB_EVENT_NAME" = repository_dispatch ]; then
+            # A new parent commit says so on the open issue; a manual run (the doctor's dispatch) does not repeat it.
+            gh issue comment "$number" --body "$body"
+          fi
+          echo "::warning::Upstream sync needs a person ($STATUS), see the issue."

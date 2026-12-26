@@ -2,7 +2,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # The parent's notice to its forks: `repository_dispatch` `upstream-updated` (payload `sha`) to each fork of
-# GITHUB_REPOSITORY, under any owner, whose inbox then syncs it (kskill-inbox.yml sync-upstream). Run on every push to
+# GITHUB_REPOSITORY, under any owner, whose inbox then syncs it (kskill-inbox-sync-upstream.yml sync-upstream). Run on every push to
 # the parent's default branch (kskill-sync-upstream.yml) and after a library's release (kskill-release-please.yml), so a
 # library fork mirrors the new tag once its commit is there.
 # GET repos/<this>/forks answers with what this owner's token sees: a private fork under another owner is missing. So
