@@ -127,7 +127,8 @@ check "a recurring one: its counts brought up to date" "$(rec A-5 .op) $(sent 'i
 check "a repair replaces its own PR's branch, marked ready" "$(rec A-6 .pr) $(git -C "$T/remote/o/app.git" log --format=%s main..fix/sentry-old) $(grep -c '^pr ready 61' "$T/gh.log") $(grep -c 'heal-attempt: 2' "$T/gh.log")" '^https://github.example/o/app/pull/61 fix\(half\): again 1 1$'
 check "... and its issue stops waiting" "$(sent 'issue edit 60' | grep -c '^Waiting on')" '^0$'
 check "nobody is mentioned" "$(grep -c '@claude' "$T/gh.log")" '^0$'
-O="$T/remote/o/app.git"; git -C "$O" update-ref refs/heads/fix/sentry-old "$(git -C "$O" commit-tree -m 'a person was here' -p main 'main^{tree}')"
+O="$T/remote/o/app.git"; person=$(git -C "$O" commit-tree -m "a person was here" -p main "main^{tree}")
+for b in old good; do git -C "$O" update-ref "refs/heads/fix/sentry-$b" "$person"; done
 publish
 check "a branch that exists is never overwritten by a new fix" "$(rec A-1 '"\(.pr) \(.error != null)"')" '^null true$'
 check "a repair whose branch moved since is refused" "$(rec A-6 '.error != null')" '^true$'
