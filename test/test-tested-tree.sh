@@ -112,7 +112,7 @@ check "... no tree to save"                             "$out" '^tree=' absent
 check "parent: an unknown ref: not reused"                "$(parent_ refs/remotes/upstream/none)" '^reused=false$'
 reset; entry ""
 check "parent: tree never tested there: not reused"       "$(parent_)" '^reused=false$'
-SYNC="$(job 'call / Read the stack' completed '"skipped"'),$(job 'call / Merge the parent into the sync branch' in_progress null)"
+SYNC="$(job 'call / Read the stack' completed '"skipped"'),$(job 'call / sync-upstream / Merge the parent into the sync branch' in_progress null)"
 sync() { put run-11.json "{\"event\":\"${1:-repository_dispatch}\",\"path\":\".github/workflows/kskill-inbox.yml\",\"head_branch\":\"${2:-main}\",\"head_repository\":{\"full_name\":\"${3:-o/r}\"},\"html_url\":\"https://run/11\",\"pull_requests\":[]}"; }
 reset; entry "$(art 11)"; sync; jobs 11 "$SYNC"
 check "the fork's push, recorded by its sync: reused"     "$(find_)" '^reused=true$'

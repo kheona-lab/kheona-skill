@@ -21,18 +21,18 @@ check "only the iOS check reads KSKILL_RUNNER_MACOS" \
 # The short jobs go to KSKILL_RUNNER_LINUX_SMALL, else where every Linux job goes; the ones that build or test never do.
 W="$HERE/.github/workflows"
 for j in pr:title pr:checks pr:review pr:dist-commit pr:merge ci:stack main:stack deploy:plan deploy:image deploy:custom deliver-flutter:config release-please:release \
-  inbox:bump-lib-plan inbox:sync-upstream inbox:mutation-setup inbox:refresh-flutter-plan guard:recheck renovate:plan ci-packages:plan ci-flutter:ios-plan; do
+  inbox-bump-lib:bump-lib-plan inbox-sync-upstream:sync-upstream inbox-mutation:mutation-setup inbox-refresh-flutter:refresh-flutter-plan sentry-triage:collect sentry-triage:publish guard:recheck renovate:plan ci-packages:plan ci-flutter:ios-plan; do
   check "small runner: $j" "$(y "$W/kskill-${j%%:*}.yml" "w['jobs']['${j##*:}']['runs-on']")" "KSKILL_RUNNER_LINUX_SMALL \\|\\| vars.KSKILL_RUNNER_LINUX \\|\\| 'ubuntu-26.04'"
 done
-for j in ci-node:checks ci-node:tauri ci-flutter:verify inbox:bump-lib inbox:mutation pr:dist-build; do
+for j in ci-node:checks ci-node:tauri ci-flutter:verify inbox-bump-lib:bump-lib inbox-mutation:mutation pr:dist-build; do
   check "never the small runner: $j" "$(y "$W/kskill-${j%%:*}.yml" "w['jobs']['${j##*:}']['runs-on']")" "^\\$\\{\\{ vars.KSKILL_RUNNER_LINUX \\|\\|"
 done
 
 # A library bump: installed as the gate installs, and its PR ready (or a draft) before the push whose run merges it.
 for j in bump-lib bump-lib-flutter; do
-  s=$(y "$W/kskill-inbox.yml" "w['jobs']['$j']['steps'].map{|x| x['run'].to_s}.find{|r| r.include?('gh pr ready')}")
+  s=$(y "$W/kskill-inbox-bump-lib.yml" "w['jobs']['$j']['steps'].map{|x| x['run'].to_s}.find{|r| r.include?('gh pr ready')}")
   check "$j: ready before the push" "$(grep -nE 'gh pr ready|push --force' <<<"$s" | head -1)" 'gh pr ready'
 done
-check "bump-lib: npm ci before the build" "$(y "$W/kskill-inbox.yml" "w['jobs']['bump-lib']['steps'].find{|x| x['id']=='verify'}['run']")" 'npm ci && npm run build'
+check "bump-lib: npm ci before the build" "$(y "$W/kskill-inbox-bump-lib.yml" "w['jobs']['bump-lib']['steps'].find{|x| x['id']=='verify'}['run']")" 'npm ci && npm run build'
 
 echo "$pass passed, $failed failed"; [ "$failed" = 0 ]
