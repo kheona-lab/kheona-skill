@@ -41,6 +41,8 @@
 // Recurring UNVERIFIED issues get looked at again. An open GitHub issue whose root cause says UNVERIFIED, with no open PR
 // naming it, whose Sentry event count is above the one its Sentry line recorded, is `recurring` (by growth, at most
 // MAX_INVESTIGATE, default 2, each with its latest event): the triage investigates it in the code this run.
+// `repair`: the triage's own fix PRs that CI or the review stopped, with why, for another version (MAX_ATTEMPTS in all,
+// default 3), then a person's.
 // Every Sentry issue is a bug. Each open GitHub issue of this repository that names a Sentry issue carries the label
 // `bug` (created if missing, never edited): the triage files it so, and collect adds it where it is missing. One whose
 // body opens with a `Waiting on:` line (no code fix: the action a person must take) carries `waiting` too, the label
@@ -168,14 +170,14 @@ async function collect() {
   const { SENTRY_ORG: org, SENTRY_PROJECT: project, SENTRY_AUTH_TOKEN: token, GITHUB_REPOSITORY: repo } = process.env;
   const region = process.env.SENTRY_URL || 'https://sentry.io';
   const out = { date: new Date().toISOString(), repo: repo || null, parent: null, org: org || null, project: project || null, region,
-    status: 'collected', issues: [], priority: [], fixQueue: [], reconciled: [], quiet: [], recurring: [], labelled: [] };
+    status: 'collected', issues: [], priority: [], fixQueue: [], repair: [], reconciled: [], quiet: [], recurring: [], labelled: [] };
   const done = () => {
     // The GitHub texts served the matching; they stay out of the file Claude reads.
     for (const i of out.issues) for (const k of i.known || []) delete k.text;
     writeFileSync(file, JSON.stringify(out, null, 2));
     const n = out.priority.length;
     const done2 = (op) => out.reconciled.filter((r) => r.op === op).length;
-    console.log(out.status === 'collected' ? `Sentry ${org}/${project}: ${out.issues.length} unresolved issue(s), ${n} that no GitHub issue names yet, ${out.fixQueue.length} waiting for a fix PR, ${out.recurring.length} recurring unverified, ${out.quiet.filter((q) => q.op === 'closed').length} closed as quiet, ${out.labelled.filter((l) => l.op === 'labelled' && l.label === 'bug').length} labelled bug, ${out.labelled.filter((l) => l.op === 'labelled' && l.label === 'waiting').length} waiting; in Sentry ${done2('resolved')} resolved, ${done2('ignored')} ignored${out.writeStatus ? ` (${out.writeStatus}: SENTRY_AUTH_TOKEN needs event:write)` : ''}`
+    console.log(out.status === 'collected' ? `Sentry ${org}/${project}: ${out.issues.length} unresolved issue(s), ${n} that no GitHub issue names yet, ${out.fixQueue.length} waiting for a fix PR, ${out.repair.length} fix PR(s) to repair, ${out.recurring.length} recurring unverified, ${out.quiet.filter((q) => q.op === 'closed').length} closed as quiet, ${out.labelled.filter((l) => l.op === 'labelled' && l.label === 'bug').length} labelled bug, ${out.labelled.filter((l) => l.op === 'labelled' && l.label === 'waiting').length} waiting; in Sentry ${done2('resolved')} resolved, ${done2('ignored')} ignored${out.writeStatus ? ` (${out.writeStatus}: SENTRY_AUTH_TOKEN needs event:write)` : ''}`
       : `Sentry ${org || '?'}/${project || '?'}: ${out.status}${out.error ? `: ${out.error}` : ''}${out.missing ? ` (${out.missing.join(', ')})` : ''}`);
   };
   const missing = Object.entries({ SENTRY_ORG: org, SENTRY_PROJECT: project, SENTRY_AUTH_TOKEN: token }).filter(([, v]) => !v).map(([k]) => k);
@@ -229,6 +231,7 @@ async function collect() {
   await quiet(out, region, token, org, project);
   await recurring(out, region, token, org);
   addLabels(out);
+  repairs(out);
   out.fixQueue.sort((a, b) => b.users - a.users || b.events - a.events || a.shortId.localeCompare(b.shortId));
   out.priority = out.issues.filter((i) => !i.known.length || i.regressed)
     .map((i) => ({ shortId: i.shortId, users: i.users, events: i.events, url: i.url, ...(i.regressed ? { regressed: true } : {}) }))
@@ -302,6 +305,59 @@ async function recurring(out, region, token, org) {
   }
 }
 
+// The fix PRs this triage opened that stopped: CI failed, or Claude's review asked for a change or did not finish. Each is listed with what
+// stopped it, and the triage writes a new version of the same PR, at most MAX_ATTEMPTS versions in all (the PR's
+// `kskill-heal-attempt` line counts them). Past that a person takes it: its issue opens with a `Waiting on:` line and
+// carries `waiting`, which the map's "Needs you" lists.
+function repairs(out) {
+  const max = Number(process.env.MAX_ATTEMPTS || 3);
+  const bot = `app/${(process.env.KSKILL_BOT || '').replace(/\[bot\]$/, '')}`;
+  for (const i of out.issues) {
+    for (const k of (i.known || []).filter((x) => x.pr && x.state === 'open' && x.repo === out.repo)) {
+      let p;
+      try {
+        p = JSON.parse(gh(['pr', 'view', String(k.n), '-R', k.repo, '--json', 'author,body,comments,headRefName,headRefOid,isDraft,statusCheckRollup,files']));
+      } catch { continue; }
+      if (p.author?.login !== bot || !p.headRefName?.startsWith('fix/sentry-')) continue;
+      const checks = p.statusCheckRollup || [];
+      if (checks.some((c) => c.status && c.status !== 'COMPLETED')) continue;   // still running: the next run looks
+      const failed = checks.filter((c) => ['FAILURE', 'TIMED_OUT'].includes(c.conclusion));
+      const review = (p.comments || []).filter((c) => /^github-actions(\[bot\])?$/.test(c.author?.login || '')
+        && c.body.includes(`<!-- kskill-claude-review-verdict: `)).at(-1);
+      const said = review?.body.match(/<!-- kskill-claude-review-verdict: ([a-z-]+) ([0-9a-f]{40}) -->/);
+      const refused = said && said[2] === p.headRefOid && ['blocking', 'needs-person', 'failed'].includes(said[1]) ? said[1] : null;
+      if (!failed.length && !refused) continue;
+      const attempt = Number(p.body.match(/<!-- kskill-heal-attempt: (\d+) -->/)?.[1] || 1);
+      const ticket = (i.known || []).find((x) => !x.pr && x.state === 'open' && x.repo === out.repo);
+      if (!ticket) continue;
+      if (attempt >= max) {
+        if (waitsFirst(ticket.text || '')) continue;
+        try {
+          gh(['label', 'create', WAITING.name, '-R', out.repo, '--color', WAITING.color, '--description', WAITING.description]);
+        } catch { /* already there */ }
+        const op = { shortId: i.shortId, issue: ticket.url, label: WAITING.name };
+        try {
+          const body = (ticket.text || '').split('\n').slice(1).join('\n');
+          gh(['issue', 'edit', String(ticket.n), '-R', out.repo, '--add-label', WAITING.name,
+            '--body', `Waiting on: Guillaume (finish or close ${k.url}: ${attempt} versions did not pass)\n${body}`]);
+          out.labelled.push({ ...op, op: 'labelled' });
+        } catch (e) { out.labelled.push({ ...op, op: 'failed', error: String(e.stderr || e.message).trim().split('\n')[0] }); }
+        continue;
+      }
+      out.repair.push({ shortId: i.shortId, url: i.url, users: i.users, events: i.events, issue: ticket.url, repo: out.repo, n: ticket.n, attempt,
+        pr: { n: k.n, url: k.url, branch: p.headRefName, head: p.headRefOid, draft: !!p.isDraft }, review: refused ? review.body.replace(/<!--.*?-->/gs, '').trim().slice(0, 3000) : null,
+        failed: failed.slice(0, 3).map((c) => ({ check: c.name, log: jobLog(out.repo, c.detailsUrl) })) });
+      break;
+    }
+  }
+}
+// The end of a failed job's log, where its error is.
+function jobLog(repo, url) {
+  const id = String(url || '').match(/\/job\/(\d+)/)?.[1];
+  if (!id) return null;
+  try { return gh(['api', `repos/${repo}/actions/jobs/${id}/logs`]).split('\n').map((l) => l.replace(/^\S+Z /, '')).slice(-80).join('\n').slice(-6000); } catch { return null; }
+}
+
 // Every open issue of this repository that names a Sentry issue gets the label `bug` if it lacks it, and `waiting` when
 // its body opens with a `Waiting on:` line (not the parent's: a shared fix's issue there names no Sentry issue).
 function addLabels(out) {
@@ -331,7 +387,8 @@ function addLabels(out) {
   }
 }
 
-// The run's outcome: what the doctor reports per repository and the map shows. triage.json is Claude's record
+// The run's outcome: what the doctor reports per repository and the map shows. triage.json is what
+// kskill-sentry-fix.mjs published of Claude's proposal
 // ({"handled": [{shortId, bucket: real|noise|unverified, op, issue, pr, repo, why}], "deferred": [shortId]}); absent
 // when no triage ran (nothing new, a token error, or Claude Code failed).
 function result() {
@@ -347,10 +404,11 @@ function result() {
     ...(s.error ? { error: s.error } : {}), ...(s.httpStatus ? { httpStatus: s.httpStatus } : {}), ...(s.missing ? { missing: s.missing } : {}),
     ...(s.warning ? { warning: s.warning } : {}),
     collected: (s.issues || []).length, new: (s.priority || []).length,
-    triage: s.status !== 'collected' || !((s.priority || []).length + (s.fixQueue || []).length + (s.recurring || []).length) ? 'none' : t ? (t.error ? 'failed' : 'done') : (process.env.TRIAGE_SKIPPED || 'failed'),
+    triage: s.status !== 'collected' || !((s.priority || []).length + (s.fixQueue || []).length + (s.recurring || []).length + (s.repair || []).length) ? 'none' : t ? (t.error ? 'failed' : 'done') : (process.env.TRIAGE_SKIPPED || 'failed'),
     created: count((h) => h.op === 'created'), updated: count((h) => h.op === 'updated' || h.op === 'reopened'),
     noise: count((h) => h.bucket === 'noise'), prs: count((h) => !!h.pr), deferred: Array.isArray(t?.deferred) ? t.deferred.length : 0,
     fixQueue: (s.fixQueue || []).length,
+    repair: (s.repair || []).length, refusedFixes: count((h) => !!h.fixRefused), failedEntries: count((h) => !!h.error),
     recurring: (s.recurring || []).length, investigated: count((h) => h.op === 'investigated'),
     quietClosed: (s.quiet || []).filter((q) => q.op === 'closed').length, quiet: s.quiet || [],
     labelled: (s.labelled || []).filter((l) => l.op === 'labelled').length,

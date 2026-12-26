@@ -707,6 +707,11 @@ jobs:
               # Nothing that reaches production: no path with a `prod` segment (deploy targets, prod configuration).
               prod=$(gh pr view "$NUMBER" --json files --jq '[.files[].path | select(test("(^|[/._-])prod([/._-]|$)"; "i"))] | join(", ")')
               [ -z "$prod" ] || skip "touches $prod: left for a person."
+              # An automatic Sentry fix never changes what kskill-sentry-fix.mjs protects, whoever pushed to its branch.
+              if [[ "$branch" == fix/sentry-* ]]; then
+                files=$(gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
+                kept=$(node "$KSKILL_HOME/.github/scripts/kskill-sentry-fix.mjs" paths <<<"$files") || skip "touches ${kept:-a protected path}: left for a person."
+              fi
               [ -n "$verdict" ] || skip "no Claude review verdict: left for a person."
               [ "$reviewed" = "$head" ] || skip "the Claude review is of $reviewed, not $head: left for a person."
               [ "$said" = ok ] || skip "Claude review: $said, left for a person."
