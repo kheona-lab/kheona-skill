@@ -106,7 +106,7 @@ Every secret and variable, where it lives and what reads it: **[docs/secrets.md]
 
 ## 🧠 Use it as a Claude Code skill
 
-The repository is also the `kheona` skill (`SKILL.md`, `stacks/`, the `enforce.sh` hooks), so Claude Code holds a
+The repository is also the `kheona` skill (`SKILL.md`, `rules/`, `stacks/`, the `enforce.sh` hooks), so Claude Code holds a
 repository to the same bar the workflows check:
 
 ```bash

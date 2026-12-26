@@ -11,7 +11,7 @@
 #   rules        context   — inject the K-rule digest. SessionStart.
 #
 # Per-repo config, optional, at the repo root as .kheona.json:
-#   { "coverage": 90, "tiers": { "fast": true, "gate": true, "full": true },
+#   { "coverage": 90,
 #     "designSystem": {
 #       "allow": { "button": ["lib/core/widgets/app_buttons.dart"], ... },
 #       "invariants": [ { "name": "...", "pattern": "...", "allow": [...], "message": "..." } ] } }

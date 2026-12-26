@@ -94,7 +94,12 @@ fi
 emit node_version_file "$node_file"
 
 if [ "$mode" = ci ]; then
-  unknown "$ci" workflows.ci skip scripts env mongoDownload libPath runOnPush timeoutMinutes coveragePath privatePackages tauri
+  # Retired: warned about, never refused, so a repository that still carries it stays green.
+  if jq -e 'has("runOnPush")' <<< "$ci" > /dev/null; then
+    echo "::warning file=.kheona.json::workflows.ci.runOnPush is retired and has no effect: remove it."
+    ci="$(jq -c 'del(.runOnPush)' <<< "$ci")"
+  fi
+  unknown "$ci" workflows.ci skip scripts env mongoDownload libPath timeoutMinutes coveragePath privatePackages tauri
   checks=(build typecheck lint format importGraph deadCode test coverageCheck coverageReport docker libVersions)
   script_checks=(build typecheck lint format importGraph deadCode test coverageCheck)
   default_script() {
@@ -189,9 +194,6 @@ if [ "$mode" = ci ]; then
   fi
   emit tauri "$tauri"
 
-  # workflows.ci.runOnPush is retired, accepted and ignored: every push run of this gate is a called one (Main, the
-  # production deploy), and skipping it there would deploy untested.
-  get "$ci" runOnPush boolean true workflows.ci > /dev/null
   # On a documentation PR nothing is installed unless the formatting check runs: it is the one that reads Markdown.
   if [ "${DOCS:-}" = true ]; then emit run "$run_format"; else emit run true; fi
 

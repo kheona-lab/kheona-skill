@@ -67,6 +67,8 @@ case "\$1 \$2" in
   "api --paginate") cat "$T/issues.json" ;;
   "api repos/o/app") echo '{}' ;;
   "issue comment"|"issue close") : ;;
+  "pr view") cat "$T/pr.json" 2>/dev/null || exit 1 ;;
+  "api repos/o/app/actions/jobs/77/logs") printf '2026-12-05T00:00:00.0000000Z expected 2, got 3\n' ;;
   "label create") exit 1 ;;
   "issue edit") [ "\$3" = 16 ] && { echo 'HTTP 403: no access' >&2; exit 1; }; : ;;
   *) exit 1 ;;
@@ -115,6 +117,23 @@ check "result: investigated and quiet counted" "$(jq -c '[.recurring, .investiga
 check "result: labelled counted" "$(jq -r .labelled result.json)" '^4$'
 check "result summary" "$(head -1 result.out)" '1/2 recurring investigated, 2 closed as quiet'
 check "result: a days-closed line says days" "$(cat result.out)" 'APP-7 quiet closed .*\([0-9]+/7 days since 2020-01-01'
+
+# The triage's own PR (15, for APP-5): stopped, running, another author's, and out of attempts.
+H=$(printf 'a%.0s' $(seq 40))
+pr() { # <author> <attempt> <conclusion> <verdict> <status>
+  jq -n --arg a "$1" --arg n "$2" --arg c "$3" --arg v "$4" --arg s "${5:-COMPLETED}" --arg h "$H" '{author: {login: $a}, headRefName: "fix/sentry-x", headRefOid: $h, isDraft: false,
+    body: "Fixes #14.\n<!-- kskill-heal-attempt: \($n) -->", statusCheckRollup: [{name: "CI / test", status: $s, conclusion: $c, detailsUrl: "https://github.example/o/app/actions/runs/1/job/77"}],
+    comments: [{author: {login: "github-actions"}, body: "**Claude review**\n- `a.dart:1` hides the error\n<!-- kskill-claude-review-verdict: \($v) \($h) -->"}]}' > pr.json
+  : > gh.log
+  PATH="$T/bin:$PATH" KSKILL_BOT='app[bot]' SENTRY_ORG=o SENTRY_PROJECT=p SENTRY_URL="http://127.0.0.1:$P" SENTRY_AUTH_TOKEN=t GITHUB_REPOSITORY=o/app \
+    node "$HERE/.github/scripts/kskill-sentry-triage.mjs" collect --out "$T/sentry.json" > /dev/null 2>&1
+}
+pr app/app 1 FAILURE ok; check "repair: CI failed, with the end of its log" "$(jq -c '.repair[] | [.shortId, .n, .attempt, .pr.n, .review, .failed[0].log]' sentry.json)" '^\["APP-5",14,1,15,null,"expected 2, got 3'
+pr app/app 2 SUCCESS blocking; check "repair: the review stopped it, with what it said" "$(jq -r '.repair[] | "\(.attempt) \(.review)"' sentry.json)" '^2 .*hides the error'
+pr app/app 1 SUCCESS ok; check "repair: a PR that passes is left alone" "$(jq '.repair | length' sentry.json)" '^0$'
+pr app/app 1 FAILURE ok IN_PROGRESS; check "repair: not while checks run" "$(jq '.repair | length' sentry.json)" '^0$'
+pr someone 1 FAILURE ok; check "repair: never a person's PR" "$(jq '.repair | length' sentry.json)" '^0$'
+pr app/app 3 FAILURE ok; check "repair: after 3 versions a person is asked, once, on its issue" "$(jq '.repair | length' sentry.json) $(grep -c '^issue edit 14 -R o/app --add-label waiting --body Waiting on: Guillaume (finish or close' gh.log)" '^0 1$'
 
 echo "sentry-triage: $pass passed, $failed failed"
 [ "$failed" = 0 ]

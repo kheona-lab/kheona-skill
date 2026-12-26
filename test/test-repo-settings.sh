@@ -149,7 +149,7 @@ good owner/tpl; kj owner/tpl '{"role":"template","workflows":{"cd":{"templateRep
 out=$(run owner/tpl --json); rc=$?
 check "variables: a template switches the deploys off; CI on release-please's PR" \
   "$(j '[.settings[] | select(.api == "variable" and .key != "variable_bot") | {(.key): .want}] | add' <<<"$out") $(j .drift <<<"$out") $rc" \
-  '{"variable_cd_staging":"false","variable_cd_prod":"false","variable_release_pr":"","variable_release_pr_ci":"","variable_ci_on_push":"","variable_dist_rebuild":"","variable_automerge":""} ["variable_cd_staging","variable_cd_prod"] 1'
+  '{"variable_cd_staging":"false","variable_cd_prod":"false","variable_release_pr":"","variable_release_pr_ci":"","variable_dist_rebuild":"","variable_automerge":""} ["variable_cd_staging","variable_cd_prod"] 1'
 out=$(run owner/tpl --apply --json); rc=$?
 check "variables: --apply creates the missing ones" "$(cat "$LOG") $(j .ok <<<"$out") $rc" \
 'POST repos/owner/tpl/actions/variables {"name":"KSKILL_CD_STAGING","value":"false"}
