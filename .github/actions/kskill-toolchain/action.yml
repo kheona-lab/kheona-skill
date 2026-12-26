@@ -20,6 +20,10 @@ inputs:
     description: Token that clones the private submodules (the App, read on the library repository). Empty, a repository with submodules fails here.
     required: false
     default: ''
+  submodules:
+    description: Path of an archive holding the submodules' files, for a job that holds no token to clone them. Its absence is fine where the repository has none.
+    required: false
+    default: ''
   pipenv-version:
     description: Pipenv version for a Python repository; keep equal to kskill-ci-python.yml's PIPENV_VERSION.
     required: false
@@ -52,7 +56,10 @@ runs:
       shell: bash
       env:
         SUBMODULE_TOKEN: ${{ inputs.token }}
-      run: if [ -f .gitmodules ]; then bash "$KSKILL_HOME/.github/scripts/kskill-checkout-submodules.sh"; fi
+        ARCHIVE: ${{ inputs.submodules }}
+      run: |
+        [ -f .gitmodules ] || exit 0
+        if [ -n "$ARCHIVE" ]; then tar -xzf "$ARCHIVE"; else bash "$KSKILL_HOME/.github/scripts/kskill-checkout-submodules.sh"; fi
 
     - name: Read .kheona.json
       id: node

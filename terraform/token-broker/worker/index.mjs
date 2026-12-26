@@ -44,6 +44,7 @@ export const WORKFLOWS = {
   'kskill-pr.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read', workflows: 'write' } },
   'kskill-release-please.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'write', checks: 'read', workflows: 'write' }, tokens: true },
   'kskill-renovate.yml': { permissions: {}, tokens: true },
+  'kskill-sentry-triage.yml': { permissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'read', checks: 'read' } },
   // A library fork pushes its parent's release tags; the commits they name may differ in their workflow files.
   'kskill-sync-upstream.yml': { permissions: { contents: 'write', workflows: 'write' }, tokens: true },
 };
