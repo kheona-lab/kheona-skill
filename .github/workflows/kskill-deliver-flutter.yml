@@ -125,6 +125,7 @@ jobs:
     outputs:
       environment: ${{ steps.env.outputs.environment }}
       version: ${{ steps.env.outputs.version }}
+      stack: ${{ steps.stack.outputs.stack }}
       enabled: ${{ steps.read.outputs.enabled }}
       android: ${{ steps.read.outputs.android }}
       android_lane: ${{ steps.read.outputs.android_lane }}
@@ -166,6 +167,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # For the gate, which then starts no job of its own to read it. Unreadable: empty, and the gate reports why.
+      - name: Read the stack
+        id: stack
+        continue-on-error: true
+        env:
+          GIVEN: ${{ inputs.stack }}
+        run: |
+          if [ -n "$GIVEN" ]; then echo "stack=$GIVEN" >> "$GITHUB_OUTPUT"; exit 0; fi
+          read_stack=$(node "$KSKILL_HOME/scripts/kskill-callers.mjs" stack)
+          grep '^stack=' <<<"$read_stack" >> "$GITHUB_OUTPUT"
 
       - name: Read .kheona.json
         id: read
@@ -249,7 +261,7 @@ jobs:
       actions: read            # the gate's tested-tree lookup: a tag on main reuses the green PR run of its tree
       id-token: write
     with:
-      stack: ${{ inputs.stack }}
+      stack: ${{ needs.config.outputs.stack }}
 
   android:
     name: Android → Google Play

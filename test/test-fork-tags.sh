@@ -73,7 +73,7 @@ check "... the full history"                             "$job" 'fetch-depth: 0'
 check "... runs the action"                              "$job" 'uses: \$/\.github/actions/kskill-fork-release'
 check "... never cancelled mid-way"                      "$job" 'cancel-in-progress: false'
 check "the parent's notice keeps its own job's concurrency" "$(awk '/^  notify:/ { f = 1 } /^  fork-release:/ { f = 0 } f' "$W")" 'group: kskill-sync-upstream-notify'
-I="$HERE/.github/workflows/kskill-inbox.yml"
+I="$HERE/.github/workflows/kskill-inbox-sync-upstream.yml"
 check "inbox: a library fork already in sync runs it"    "$(grep -B2 'uses: \$/\.github/actions/kskill-fork-release' "$I")" "status == 'current'"
 R="$HERE/.github/workflows/kskill-release-please.yml"
 check "release-please: a library's release notifies its forks" "$(grep -B12 'kskill-notify-forks\.sh' "$R")" "role == 'library'"

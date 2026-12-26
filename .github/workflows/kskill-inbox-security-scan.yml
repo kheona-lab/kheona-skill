@@ -1,0 +1,104 @@
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
+# not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# Trigger: called by kskill-inbox.yml (job security-scan): the doctor's dispatch, weekly, in a Flutter app
+# Purpose: scans the lockfiles for known vulnerabilities
+# Effect: a red run naming them
+# known-vulnerability scan of the committed pub lockfiles with OSV-Scanner. pub has no audit command and
+# GitHub's advisory database has no pub ecosystem; OSV carries pub advisories.
+# Runs weekly, dispatched by the Kheona doctor (a new advisory against an unchanged lockfile has no commit to trigger
+# on; in kheona-skill), and on a pull request
+# or a push to main that changes a lockfile, the OSV config or this file. Deliberately not part of
+# `Kheona Skill · CI`: an advisory published overnight is news, not a reason to block an unrelated pull request.
+# Blocking: a finding fails the run. One that cannot be fixed at once gets an [[IgnoredVulns]] entry with a
+# reason and an ignoreUntil date in osv-scanner.toml beside the lockfile, never `|| true`. Never writes anything.
+#
+# .kheona.json (optional):
+#   workflows.security.lockfiles  string[]  default: "pubspec.lock" plus "<path>/pubspec.lock" for every
+#                                           workflows.ci.packages entry. A listed file that is missing fails.
+name: Kheona Skill · Inbox · security-scan
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  KSKILL_BOT: ${{ vars.KSKILL_BOT }}
+  KSKILL_LIB_REPO: ${{ vars.KSKILL_LIB_REPO }}
+
+jobs:
+  security-scan:
+    name: OSV scan
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    env:
+      # Pinned with its checksum: an unpinned scanner turns a green run red overnight with no commit to blame.
+      OSV_SCANNER_VERSION: v2.6.0
+      OSV_SCANNER_SHA256: ca69b3d3cd08f889a49dc0a383122f71cc528b83803671df5fd874d97485b108 # osv-scanner_linux_amd64
+    concurrency:
+      group: kskill-security-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the configuration
+        id: config
+        run: |
+          cfg='{}'
+          if [ -f .kheona.json ]; then
+            if ! cfg=$(jq -c . .kheona.json); then
+              echo "::error file=.kheona.json::not valid JSON"
+              exit 1
+            fi
+          fi
+          lockfiles=$(jq -r '
+            .workflows.security.lockfiles
+            // (["pubspec.lock"] + [(.workflows.ci.packages // [])[] | (if type == "string" then . else .path end) + "/pubspec.lock"])
+            | .[]' <<<"$cfg")
+          args=""
+          for f in $lockfiles; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f not found (workflows.security.lockfiles / workflows.ci.packages)."
+              exit 1
+            fi
+            args="$args --lockfile=$f"
+          done
+          echo "args=${args# }" >> "$GITHUB_OUTPUT"
+          echo "Lockfiles:${args//--lockfile=/ }"
+
+      - name: Install OSV-Scanner
+        run: |
+          curl -sSfL --retry 5 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" --version
+
+      - name: Scan the lockfiles
+        env:
+          ARGS: ${{ steps.config.outputs.args }}
+        run: |
+          # shellcheck disable=SC2086 # why: one --lockfile=<path> per lockfile, split on purpose
+          "$RUNNER_TEMP/osv-scanner" scan source $ARGS --format table | tee "$RUNNER_TEMP/osv.txt"
+
+      - name: Summarise
+        if: always()
+        run: |
+          {
+            echo "### OSV scan"
+            echo
+            if grep -q "No issues found" "$RUNNER_TEMP/osv.txt" 2>/dev/null; then
+              echo "No known vulnerabilities."
+            else
+              echo '```'
+              head -100 "$RUNNER_TEMP/osv.txt" 2>/dev/null || echo "The scan produced no output: see the step log."
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

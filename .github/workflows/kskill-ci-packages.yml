@@ -81,13 +81,13 @@ jobs:
 
       - name: Record the tested tree
         id: tree
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
         run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" record
 
       # A cache entry, not an artifact: an organisation past its artifact quota stored none, and retested every merge.
       - name: Save the tested tree
         continue-on-error: true
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.tree.outputs.key }}
@@ -105,7 +105,7 @@ jobs:
         run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" find
 
       - name: Check the repository
-        if: steps.reuse.outputs.reused != 'true'
+        if: steps.reuse.outputs.reused != 'true' || steps.reuse.outputs.docs == 'true'
         uses: $/.github/actions/kskill-repo-check
         with:
           broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}

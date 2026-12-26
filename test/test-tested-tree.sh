@@ -65,13 +65,32 @@ check "a pull_request run never reuses"                   "$(find_ EVENT_NAME=pu
 check "a dispatch never reuses"                           "$(find_ EVENT_NAME=workflow_dispatch)" '^reused=false$'
 check "no default branch known: full"                     "$(find_ DEFAULT_BRANCH=)" '^reused=false$'
 reset; entry ""
-check "no entry for this tree: full"                      "$(find_)" 'no Kheona Skill · PR run tested tree'
+check "no entry for this tree: full"                      "$(find_)" 'no Kheona Skill · PR or Main run tested tree'
 reset; entry "$(art 11 -x)"; run 11; jobs 11 "$GREEN"
 check "an entry whose key names no run: full"                       "$(find_)" '^reused=false$'
 reset; entry "$(art 11)"; run 11 .github/workflows/other.yml; jobs 11 "$GREEN"
 check "an entry from another workflow: full"           "$(find_)" '^reused=false$'
 reset; entry "$(art 11)"; run 11 .github/workflows/kskill-pr.yml pull_request someone/fork; jobs 11 "$GREEN"
 check "a run from another repository: full"               "$(find_)" '^reused=false$'
+# A push run of Main on the default branch is the same gate on the same tree.
+main() { put "run-$1.json" "{\"event\":\"${2:-push}\",\"path\":\".github/workflows/kskill-main.yml\",\"head_branch\":\"${3:-main}\",\"head_repository\":{\"full_name\":\"${4:-o/r}\"},\"html_url\":\"https://run/$1\",\"pull_requests\":[]}"; }
+MAIN="$(job 'call / Read the stack'),$(job 'call / CI / node / Check, build and test'),$(job 'call / Staging / Deploy to staging' completed '"failure"')"
+reset; entry "$(art 11)"; main 11; jobs 11 "$MAIN"
+out=$(find_)
+check "a green Main run of this tree: reused"             "$out" '^reused=true$'
+check "... said so, with no PR"                           "$out" 'Main run https://run/11 passed CI'
+check "... a version tag on it too"                       "$(put compare.json '{"status":"identical"}'; find_ GITHUB_REF=refs/tags/v1.2.3)" '^reused=true$'
+check "... never this very run"                           "$(find_ GITHUB_RUN_ID=11)" '^reused=false$'
+jobs 11 "$(job 'call / Read the stack'),$(job 'call / CI / node / Check, build and test' completed '"failure"')"
+check "a Main run whose CI failed: full"                  "$(find_)" '^reused=false$'
+jobs 11 "$(job 'call / Read the stack'),$(job 'call / CI / node / Check, build and test' in_progress null)"
+check "a Main run still testing: full"                    "$(find_)" '^reused=false$'
+jobs 11 "$MAIN"; main 11 push feature
+check "a Main run of another branch: full"                "$(find_)" '^reused=false$'
+main 11 push main someone/fork
+check "a Main run of another repository: full"            "$(find_)" '^reused=false$'
+main 11 workflow_dispatch
+check "a Main run no push started: full"                  "$(find_)" '^reused=false$'
 reset; entry "$(art 11)"; run 11 .github/workflows/kskill-pr.yml push; jobs 11 "$GREEN"
 check "a run that was not a pull_request: full"           "$(find_)" '^reused=false$'
 reset; entry "$(art 11)"; run 11; jobs 11 "$(job 'CI / Read the configuration'),$(job 'CI / Check, build and test' completed '"failure"')"
@@ -112,7 +131,7 @@ check "... no tree to save"                             "$out" '^tree=' absent
 check "parent: an unknown ref: not reused"                "$(parent_ refs/remotes/upstream/none)" '^reused=false$'
 reset; entry ""
 check "parent: tree never tested there: not reused"       "$(parent_)" '^reused=false$'
-SYNC="$(job 'call / Read the stack' completed '"skipped"'),$(job 'call / Merge the parent into the sync branch' in_progress null)"
+SYNC="$(job 'call / Read the stack' completed '"skipped"'),$(job 'call / sync-upstream / Merge the parent into the sync branch' in_progress null)"
 sync() { put run-11.json "{\"event\":\"${1:-repository_dispatch}\",\"path\":\".github/workflows/kskill-inbox.yml\",\"head_branch\":\"${2:-main}\",\"head_repository\":{\"full_name\":\"${3:-o/r}\"},\"html_url\":\"https://run/11\",\"pull_requests\":[]}"; }
 reset; entry "$(art 11)"; sync; jobs 11 "$SYNC"
 check "the fork's push, recorded by its sync: reused"     "$(find_)" '^reused=true$'
@@ -164,6 +183,26 @@ put compare.json "$VERSIONS"; entry ""
 check "a release PR whose base was never tested: full"    "$(pr)" '^reused=false$'
 reset; put compare.json "$VERSIONS"; entry "$(art 11)"; run 11; jobs 11 "$CALLED"
 check "a release PR, base tree unreadable: full"          "$(pr)" '^reused=false$'
+
+# A documentation PR: Markdown nothing reads, merged into its base, stands on the base's run.
+docs() { pr HEAD_REF=docs/x "$@"; }
+reset; entry "$(art 11)"; run 11; jobs 11 "$CALLED"; put "commit-$BASE.json" "{\"tree\":{\"sha\":\"$BASETREE\"}}"
+put compare.json '{"files":[{"filename":"README.md","patch":"+x"},{"filename":"docs/guide.md","patch":"+x"}]}'
+out=$(docs)
+check "a documentation PR: its base's run reused"         "$out" '^reused=true$'
+check "... marked, so its own checks still run"           "$out" '^docs=true$'
+check "... saying so"                                     "$out" 'only the checks that read documentation run'
+main 11; jobs 11 "$MAIN"
+check "... its base tested by Main alone: reused"         "$(docs)" '^docs=true$'
+check "... its base not the merge's parent: full"         "$(docs BASE=0000000000000000000000000000000000000000)" 'not the PR merged'
+put compare.json '{"files":[{"filename":"README.md"},{"filename":"lib/main.dart"}]}'
+out=$(docs)
+check "a PR touching code too: full"                      "$out" 'lib/main.dart is not documentation'
+check "... not marked"                                    "$out" '^docs=' absent
+put compare.json '{"files":[{"filename":"README.md"}]}'; entry ""
+check "a documentation PR whose base was never tested: full" "$(docs)" '^docs=|^reused=true' absent
+rm "$FAKE/compare.json"
+check "a documentation PR, its files unreadable: full"    "$(docs)" 'files are unreadable'
 
 # kskill-pr-files.sh: the classification on its own.
 FILES="$HERE/.github/scripts/kskill-pr-files.sh"

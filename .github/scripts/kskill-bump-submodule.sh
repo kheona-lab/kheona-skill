@@ -2,7 +2,7 @@
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # shellcheck shell=bash
 # Moves the submodule that holds a library (a Flutter or Dart SDK consumed as a `path:` dependency) to the commit of one
-# of its release tags. Run by the inbox's bump-lib-flutter job (kskill-inbox.yml) on the library's release notice, from
+# of its release tags. Run by the inbox's bump-lib-flutter job (kskill-inbox-bump-lib.yml) on the library's release notice, from
 # the repository root, after the checkout.
 #   - The submodule is the one whose URL (.gitmodules: SSH, HTTPS, or relative such as ../sdk.git, resolved against
 #     GITHUB_REPOSITORY) names LIB_REPO, wherever it is checked out.
