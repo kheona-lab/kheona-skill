@@ -258,10 +258,17 @@ jobs:
           [ "$(git rev-parse refs/remotes/pr/head)" = "$HEAD_SHA" ] || echo "::notice::The PR moved on since this event: reviewing $(git rev-parse --short refs/remotes/pr/head)."
           git diff --stat "$(git merge-base HEAD refs/remotes/pr/head)" refs/remotes/pr/head | tail -1
 
+      # A kheona-skill update the canary of this stack already merged: checked by rule; Claude only when the rule says no.
+      - name: Check a kheona-skill update
+        id: update
+        if: steps.token.outputs.ok == 'true' && github.head_ref == 'renovate/kheona-skill'
+        continue-on-error: true
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-update-check.sh" HEAD refs/remotes/pr/head
+
       # continue-on-error: a review that does not finish is the verdict `failed` (the next step), not a red job.
       - name: Review with Claude Code
         id: review
-        if: steps.token.outputs.ok == 'true'
+        if: steps.token.outputs.ok == 'true' && steps.update.outputs.result == ''
         continue-on-error: true
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
@@ -317,8 +324,9 @@ jobs:
       - name: Post or update the review comment
         if: steps.token.outputs.ok == 'true' && always()
         env:
-          RESULT: ${{ steps.review.outputs.structured_output }}
-          OUTCOME: ${{ steps.review.outcome }}
+          RESULT: ${{ steps.update.outputs.result || steps.review.outputs.structured_output }}
+          OUTCOME: ${{ steps.update.outputs.result && 'success' || steps.review.outcome }}
+          CHECKED: ${{ steps.update.outputs.version }}
           EVENT_ACTION: ${{ github.event.action }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           APP_TOKEN: ${{ steps.app.outputs.token }}
@@ -347,7 +355,8 @@ jobs:
                 note=" Could not convert it to a draft: never merged automatically on this verdict all the same."
               fi
             fi
-            body="$marker"$'\n'"**Claude review: $head** ($short).$note"
+            who="Claude review"; [ -z "${CHECKED:-}" ] || who="Checked by rule, kheona-skill $CHECKED"
+            body="$marker"$'\n'"**$who: $head** ($short).$note"
             [ -z "$findings" ] || body="$body"$'\n\n'"$findings"
           fi
           # Machine-readable, for the merge job: the verdict and the exact commit it is about.
