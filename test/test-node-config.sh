@@ -20,12 +20,19 @@ run_of() { # run_of <event> <called>: the `run` output
   (cd "$T/r" && EVENT_NAME=$1 CALLED=$2 GITHUB_OUTPUT="$T/out" GITHUB_STEP_SUMMARY=/dev/null bash "$SCRIPT" ci > /dev/null 2>&1)
   sed -n 's/^run=//p' "$T/out"
 }
+warnings() { # how many warnings name runOnPush
+  (cd "$T/r" && EVENT_NAME=push CALLED=true GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null bash "$SCRIPT" ci 2>/dev/null) | grep -c '^::warning file=.kheona.json::workflows.ci.runOnPush is retired'
+}
 
 repo '{"role":"project","workflows":{"ci":{"runOnPush":false}}}'
 check "runOnPush false: a push run still runs (the production deploy's gate is a push)" "$(run_of push false)" true
 check "runOnPush false: a called push run runs"                                          "$(run_of push true)" true
 check "runOnPush false: a pull request runs"                                             "$(run_of pull_request false)" true
+check "runOnPush: retired, a warning"                                                    "$(warnings)" 1
+repo '{"role":"project","workflows":{"ci":{"runOnPsh":false}}}'
+check "an unknown key is still refused"                                                  "$(run_of push false)" ""
 repo '{"role":"project"}'
+check "no retired key, no warning"                                                       "$(warnings)" 0
 check "default: a push run runs"                                                         "$(run_of push false)" true
 
 echo "node-config: $pass passed, $failn failed"

@@ -7,9 +7,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export KSKILL_CACHE="${KSKILL_CACHE:-$T/cache}"
-# Findings fail (SECRETS_FAILS long past); the grace test below sets a future date.
-sed 's/^SECRETS_FAILS=.*/SECRETS_FAILS=2000-01-01/' "$HERE/scripts/kskill-secret-scan.sh" > "$T/scan.sh"
-SCAN="$T/scan.sh"
+SCAN="$HERE/scripts/kskill-secret-scan.sh"
 pass=0; failn=0
 jexpect() { # jexpect <name> <exit code> <jq expression that must be true> <repo>
   local name=$1 want=$2 q=$3 repo=$4 out code
@@ -67,12 +65,6 @@ echo '{"workflows":{"ci":{"skip":{"secretScan":"vendored fixtures, reviewed"}}}}
 jexpect "workflows.ci.skip.secretScan with a reason: off, and says why" 0 '.ok and .skipped == "vendored fixtures, reviewed" and .findings == []' "$r"
 echo '{"workflows":{"ci":{"skip":{"secretScan":" "}}}}' > "$r/.kheona.json"; g "$r" add -A; g "$r" commit -qm b
 expect "... a blank reason is an error, and the scan runs" 1 'workflows\.ci\.skip\.secretScan is the reason.*' "$r"
-
-sed 's/^SECRETS_FAILS=.*/SECRETS_FAILS=2999-01-01/' "$HERE/scripts/kskill-secret-scan.sh" > "$T/scan-young.sh"
-SCAN_ORIG=$SCAN; SCAN="$T/scan-young.sh"
-jexpect "before SECRETS_FAILS: ok, the findings listed" 0 '.ok and ([.findings[].path] == ["app.ini"])' "$r"
-GA=true expect "... as warnings naming the day" 0 '^::warning file=app\.ini,line=1::.*\(an error from 2999-01-01\)' "$r"
-SCAN=$SCAN_ORIG
 
 r="$T/nogit"; mkdir -p "$r"; printf 'api_key = "%s"\n' "$K2" > "$r/app.ini"
 jexpect "outside git: the files themselves" 1 '[.findings[].path] == ["app.ini"]' "$r"

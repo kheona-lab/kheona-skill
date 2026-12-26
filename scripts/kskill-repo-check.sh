@@ -23,15 +23,6 @@
 # Exit 1 on any failure.
 # shellcheck disable=SC2016  # why: the single-quoted strings are jq programs; their $names are jq variables
 set -uo pipefail
-GRACE_DAYS=7
-# Check 7 (the local .env) started on this day (UTC): its findings only warn for GRACE_DAYS after it.
-ENV_SINCE=2026-10-27
-# Check 8 (git-crypt covers every secret file): its findings only warn before this day (UTC), then fail.
-GITCRYPT_FAILS=2026-11-10
-# Check 9 (no committed MongoDB connection string): its findings only warn before this day (UTC), then fail.
-MONGO_FAILS=2026-11-09
-# Check 11 (an image runs as a non-root user): its findings only warn before this day (UTC), then fail.
-NONROOT_FAILS=2026-12-21
 
 JSON=false
 if [ "${1:-}" = --json ]; then JSON=true; shift; fi
@@ -62,7 +53,6 @@ elif jq empty "$CFG" 2>/dev/null; then rec '{kind: "kheona", state: "valid"}'
 else rec '{kind: "kheona", state: "invalid"}'; fail .kheona.json "not valid JSON"; fi
 
 cd "$REPO" || exit 64
-NOW=${KSKILL_NOW:-$(date +%s)}  # KSKILL_NOW (epoch seconds): the tests set the day
 skipped() { [ -n "$(cfg ".workflows.ci.skip.$1")" ]; }
 role=$(cfg .role)
 stack=""
@@ -156,11 +146,9 @@ fi
 # 7. local runs read a gitignored .env described by a committed .env.example; no other .env* file holds real
 # values (staging and production values live in the cluster's ConfigMap and Secret). and
 if [ -z "$(cfg .workflows.ci.skip.envFiles)" ]; then
-  env_since=$(jq -n --arg d "$ENV_SINCE" '$d + "T00:00:00Z" | fromdateiso8601')
-  env_fails=$(jq -nr --argjson s "$((env_since + GRACE_DAYS * 86400))" '$s | todate | .[:10]')
   env_bad() { # env_bad <file> <message>
     rec --arg p "$1" --arg m "$2" '{kind: "env", path: $p, message: $m}'
-    if [ "$NOW" -lt "$((env_since + GRACE_DAYS * 86400))" ]; then warn "$1" "$2 (an error from $env_fails)"; else fail "$1" "$2"; fi
+    fail "$1" "$2"
   }
   while IFS= read -r f; do
     env_bad "$f" "a tracked local environment file: only .env.example (and .env.test, fake values) are committed; staging and production values live in the cluster (ConfigMap, Secret). Remove it from git (git rm --cached) and rotate whatever real value it held"
@@ -213,7 +201,6 @@ if [ -z "$(cfg .workflows.ci.skip.gitCrypt)" ] && git rev-parse --is-inside-work
     done < <(git ls-files | grep -E '(^|/)\.gitattributes$')
   fi
   if [ "$gc_uses" = true ]; then
-    gc_fails=$(jq -n --arg d "$GITCRYPT_FAILS" '$d + "T00:00:00Z" | fromdateiso8601')
     EMPTY_BLOB=$(git hash-object -t blob /dev/null)
     # A YAML file holding a `kind: Secret` document, whatever its name: only a plaintext blob can match (an encrypted
     # one is binary), and that is the one to report. --cached searches every index entry, a sparse checkout's too.
@@ -257,7 +244,7 @@ if [ -z "$(cfg .workflows.ci.skip.gitCrypt)" ] && git rev-parse --is-inside-work
       if [ -n "$blob" ] && printf '%s' "$f" | grep -qiE '\.ya?ml$' && git cat-file blob "$blob" 2>/dev/null | gc_no_value; then continue; fi
       msg="a secret file git-crypt does not cover: $(printf '%s; ' "${why[@]}" | sed 's/; $//')"
       rec --arg p "$f" --arg m "$msg" '{kind: "gitcrypt", path: $p, message: $m}'
-      if [ "$NOW" -lt "$gc_fails" ]; then warn "$f" "$msg (an error from $GITCRYPT_FAILS)"; else fail "$f" "$msg"; fi
+      fail "$f" "$msg"
     done < <({ git ls-files | grep -iE '(^|/)secrets/|(^|/)[^/]*secret[^/]*\.ya?ml$|\.secret$'; gc_kind_secret; } | grep -vE '(^|/)\.gitattributes$' | sort -u)
   fi
 fi
@@ -277,7 +264,6 @@ if [ "$(jq -r '.workflows.ci.skip | if type == "object" then has("mongoUri") els
   fail .kheona.json "workflows.ci.skip.mongoUri is the reason check 9 is off: a non-empty string"; mongo_skip=""
 fi
 if [ -z "$mongo_skip" ]; then
-  mongo_fails=$(jq -n --arg d "$MONGO_FAILS" '$d + "T00:00:00Z" | fromdateiso8601')
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then mongo_read() { git cat-file blob ":$1" 2>/dev/null; }
   else mongo_read() { cat "$1" 2>/dev/null; }; fi
   # mongo_why <uri>: what makes it a committed connection string ("credentials", "a non-local host", both), or nothing.
@@ -308,7 +294,7 @@ if [ -z "$mongo_skip" ]; then
   mongo_bad() { # mongo_bad <file> <key> <why>
     local msg="holds a MongoDB connection string with $3 at $2: it comes from the environment only (a variable from the cluster's Secret, in the infra repository; a library service declares db.connectionString \"\"). Remove it from git; rotate the password if it held one"
     rec --arg p "$1" --arg k "$2" --arg m "$msg" '{kind: "mongo", path: $p, key: $k, message: $m}'
-    if [ "$NOW" -lt "$mongo_fails" ]; then warn "$1" "$msg (an error from $MONGO_FAILS)"; else fail "$1" "$msg"; fi
+    fail "$1" "$msg"
   }
   while IFS= read -r f; do
     [ -f "$f" ] || continue
@@ -361,10 +347,9 @@ fi
 # user. None, root or 0 fails; a name (or a variable) only warns: the kubelet cannot prove a name is not root, so
 # `runAsNonRoot` refuses the pod unless the Deployment also sets `runAsUser`. A numeric UID (10001) needs neither.
 if [ -z "$(cfg .workflows.ci.skip.nonRoot)" ]; then
-  nonroot_fails=$(jq -n --arg d "$NONROOT_FAILS" '$d + "T00:00:00Z" | fromdateiso8601')
   nonroot_bad() { # nonroot_bad <file> <user or empty> <message>
     rec --arg p "$1" --arg u "$2" --arg m "$3" '{kind: "nonroot", path: $p, user: $u, message: $m}'
-    if [ "$NOW" -lt "$nonroot_fails" ]; then warn "$1" "$3 (an error from $NONROOT_FAILS)"; else fail "$1" "$3"; fi
+    fail "$1" "$3"
   }
   while IFS= read -r f; do
     [ -f "$f" ] || continue
