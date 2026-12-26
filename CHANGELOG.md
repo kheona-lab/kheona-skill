@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.28.0](https://github.com/kheona-lab/kheona-skill/compare/v2.27.2...v2.28.0) (2026-12-26)
+
+
+### Features
+
+* **inbox:** Sentry fixes are proven, then merge themselves ([#205](https://github.com/kheona-lab/kheona-skill/issues/205)) ([0c6f71d](https://github.com/kheona-lab/kheona-skill/commit/0c6f71d67ffb5ce9d55868bc3c84ffb71ff76739))
+* **renovate:** kheona-skill moves once a week, one canary per stack first ([#210](https://github.com/kheona-lab/kheona-skill/issues/210)) ([105510f](https://github.com/kheona-lab/kheona-skill/commit/105510f98e778b2541e7306b639ce865c1c8f25e))
+
+
+### Performance Improvements
+
+* **ci:** a documentation PR stands on its base's green run, and Main's run is proof too ([#207](https://github.com/kheona-lab/kheona-skill/issues/207)) ([1fd660a](https://github.com/kheona-lab/kheona-skill/commit/1fd660af0caf624de785f9494e5783b116ca7388))
+
 ## [2.27.2](https://github.com/kheona-lab/kheona-skill/compare/v2.27.1...v2.27.2) (2026-12-25)
 
 
