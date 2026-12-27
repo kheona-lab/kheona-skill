@@ -12,11 +12,14 @@ cat > "$T/server.mjs" <<'JS'
 import { createServer } from 'node:http';
 import { appendFileSync, readFileSync } from 'node:fs';
 const log = process.argv[2], parentFile = process.argv[3];
+let hiccups = 0;
 const server = createServer((req, res) => {
   let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
     appendFileSync(log, `${req.method} ${req.url.split('?')[0]} ${body}\n`);
     const send = (status, o) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     if (req.url.startsWith('/oidc')) return send(200, { value: 'oidc' });
+    if (req.url === '/hiccups') { hiccups = 2; return send(200, {}); }
+    if (req.url.startsWith('/broker') && hiccups > 0) { hiccups -= 1; return send(502, { error: 'GitHub 520' }); }
     if (req.url === '/broker/tokens') return JSON.parse(body || '{}').own === true ? send(200, { tokens: { org: 'tok-own' } }) : send(403, { error: 'this repository may not work across owners' });
     if (req.url === '/broker/token') { const b = JSON.parse(body || '{}'); return send(200, { token: b.repository ? `tok-${b.repository}` : 'tok-self' }); }
     if (req.url.startsWith('/api/repos/')) { const p = readFileSync(parentFile, 'utf8').trim(); return send(200, p ? { parent: { full_name: p } } : {}); }
@@ -30,6 +33,7 @@ node "$T/server.mjs" "$T/log" "$T/parent" > "$T/port" & SERVER=$!; disown
 trap 'kill $SERVER 2>/dev/null; rm -rf "$T"' EXIT
 for _ in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
 P=$(cat "$T/port")
+export KSKILL_TOKEN_PAUSE=0
 run() { : > "$T/log"; rm -rf "$T/d"
   KSKILL_TOKEN_BROKER_URL="http://127.0.0.1:$P/broker" ACTIONS_ID_TOKEN_REQUEST_URL="http://127.0.0.1:$P/oidc?a=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN=t \
     KSKILL_GITHUB_API="http://127.0.0.1:$P/api" GITHUB_REPOSITORY=Org/app node "$HERE/.github/scripts/kskill-app-tokens.mjs" "$T/d" "$@" 2>&1; }
@@ -44,6 +48,8 @@ out=$(run --self); rc=$?
 check "--self, not a fork: exit 0" "$rc" '^0$'
 check "... asks /token only" "$(grep -c '/broker/tokens' "$T/log") $(grep -c '/broker/token ' "$T/log")" '^0 1$'
 check "... one token, this owner's" "$(cat "$T/d/tokens.json")" '^\{"org":"tok-self"\}$'
+curl -s "http://127.0.0.1:$P/hiccups" > /dev/null; out=$(run --self); rc=$?
+check "two hiccups of the broker: asked again" "$rc $(grep -c '/broker/token ' "$T/log")" '^0 3$'
 echo 'Parent/app' > "$T/parent"
 out=$(run --self); rc=$?
 check "--self, a fork: exit 0" "$rc" '^0$'

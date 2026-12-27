@@ -178,7 +178,8 @@ function publish() {
   const label = (n, color, text) => { try { gh(['label', 'create', n, '-R', repo, '--color', color, '--description', text]); } catch { /* there already */ } };
   const comment = (n, body) => {
     const now = commentOf(n);
-    const text = `<!-- kskill-repair: ${Number(now?.body.match(MARK)[1] || 0) + 1} ${r.run.sha} -->\n${body}`;
+    // The App's own comment naming @claude starts it (kskill-claude.yml): never from here, whatever a log or a proposal says.
+    const text = `<!-- kskill-repair: ${Number(now?.body.match(MARK)[1] || 0) + 1} ${r.run.sha} -->\n${body}`.replace(/@(?=claude)/gi, '@\u200b');
     if (now) gh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${now.id}`, '-F', 'body=@-'], text);
     else gh(['pr', 'comment', String(n), '-R', repo, '--body-file', '-'], text);
   };
@@ -188,7 +189,7 @@ function publish() {
     const raw = String(p.suggestion || '').replace(/\r/g, '').slice(0, 4000);
     const fence = '`'.repeat(Math.max(3, ...[...raw.matchAll(/`+/g)].map((m) => m[0].length + 1)));
     const suggestion = raw.trim() ? `\n\n**Suggested fix**\n\n${fence}\n${raw}\n${fence}` : action ? `\n\n**Suggested fix:** ${action}` : '';
-    comment(r.pr.n, `**Why the checks failed** (${r.run.sha.slice(0, 7)}, ${from})\n\n${what}${suggestion}\n\n_Your branch is untouched. To have it fixed here, comment \`@claude\` and what you want._`);
+    comment(r.pr.n, `**Why the checks failed** (${r.run.sha.slice(0, 7)}, ${from})\n\n${what}${suggestion}\n\n_Your branch is untouched. To have it fixed here, mention Claude (its name after an @) and say what you want._`);
     say(`PR #${r.pr.n}: the cause and a suggestion, in its comment.`);
     return;
   }

@@ -11,14 +11,20 @@ if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
   exit 1
 fi
 audience=${KSKILL_TOKEN_AUDIENCE:-kskill-token-broker}
-id_token=$(curl -fsS --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+# A hiccup on the way (a timeout, GitHub's or the broker's 5xx, 429) is asked again, 3 times in all; a refusal is final.
+pause=${KSKILL_TOKEN_PAUSE:-3}
+id_token=$(curl -fsS --retry 2 --retry-delay "$pause" --retry-all-errors --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
   "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$audience" | jq -r .value)
 echo "::add-mask::$id_token"
 body=$(jq -n --arg r "${KSKILL_TOKEN_REPOSITORY:-}" --arg s "${KSKILL_TOKEN_SHARED:-false}" --arg p "${KSKILL_TOKEN_PERMISSIONS:-}" \
   '{shared: ($s == "true")} + (if $r != "" then {repository: $r} else {} end) + (if $p != "" then {permissions: ($p | fromjson)} else {} end)')
-response=$(curl -sS --max-time 20 -w '\n%{http_code}' -H "Authorization: Bearer $id_token" -H 'Content-Type: application/json' \
-  -d "$body" "${KSKILL_TOKEN_BROKER_URL%/}/token")
-status=${response##*$'\n'}
+for try in 1 2 3; do
+  response=$(curl -sS --max-time 20 -w '\n%{http_code}' -H "Authorization: Bearer $id_token" -H 'Content-Type: application/json' \
+    -d "$body" "${KSKILL_TOKEN_BROKER_URL%/}/token") || response=$'\n000'
+  status=${response##*$'\n'}
+  case "$status" in 000 | 429 | 5??) ;; *) break ;; esac
+  [ "$try" = 3 ] || { echo "The token broker did not answer (HTTP $status), try $try of 3."; sleep $((try * pause)); }
+done
 json=${response%$'\n'*}
 if [ "$status" != 200 ]; then
   reason=$(jq -r '.error // empty' <<<"$json" 2>/dev/null || true)
