@@ -80,7 +80,8 @@
       ],
       "prBodyNotes": [
         "This PR moves only the version labels. Replace the manifest with the release's (cert-manager: `curl -fsSL https://github.com/cert-manager/cert-manager/releases/download/{{newVersion}}/cert-manager.yaml -o eks/cert-manager/cert-manager.yaml`; ingress-nginx: the release's `deploy/static/provider/aws/deploy.yaml`), read the release notes, apply it, then mark the PR ready."
-      ]
+      ],
+      "additionalBranchPrefix": ""
     },
     {
       "matchDepNames": [
@@ -95,7 +96,8 @@
       ],
       "prBodyNotes": [
         "This PR moves only the version labels. Replace the manifest with the release's (cert-manager: `curl -fsSL https://github.com/cert-manager/cert-manager/releases/download/{{newVersion}}/cert-manager.yaml -o eks/cert-manager/cert-manager.yaml`; ingress-nginx: the release's `deploy/static/provider/aws/deploy.yaml`), read the release notes, apply it, then mark the PR ready."
-      ]
+      ],
+      "additionalBranchPrefix": ""
     }
   ]
 }

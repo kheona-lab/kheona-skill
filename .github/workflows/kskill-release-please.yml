@@ -15,23 +15,28 @@
 #     - "person" (the default, and the only value outside a library): a person reads the PR and merges it. Its body ends
 #       with "Check before you merge" (.github/scripts/kskill-release.sh notes: where it goes, what to look at).
 #       Merging is the release: nothing merges it for them.
+#     - "small" (outside a library): a release of fixes and dependency updates merges itself once its commit passed Kheona
+#       Skill · Main, staging included: Main's last job dispatches this workflow, which asks `kskill-release.sh small`.
+#       A feature, a breaking change, a migration, a configuration key, a new environment variable, a native setting or a
+#       submodule's major waits for a person, and the PR says why. Going back is a person's: this only goes forward.
 #     - "gate" (a library's default): the PR's own `Kheona Skill · PR` run squash-merges it once CI passed, at the commit
 #       it tested; this run merges a head the gate already passed.
 #     - "daily" (a library): only a workflow_dispatch run merges it (the doctor's daily dispatch), so a day's merges
 #       make one release.
 #  3. The merge is a push to main, so this workflow runs again: release-please creates the tag and the GitHub release
 #     with the App token. The tag's push starts the repository's `kskill-deploy.yml` or `kskill-deliver.yml`, whose
-#     release check accepts only a release PR merged by a person (a library's tag deploys nothing). Then the post-release
+#     release check accepts only a release PR merged by a person, or by the App where `merge` is "small" (a library's tag
+#     deploys nothing). Then the post-release
 #     hook from .kheona.json: the notice to the repositories that use this one (`notify`) and this repository's own
 #     follow-up workflows (`dispatch`).
 # Why the automation App (variable KSKILL_TOKEN_BROKER_URL): a PR opened with GITHUB_TOKEN gets `pull_request` runs
 # GitHub holds and never starts, and a tag or merge made with it starts no workflow. The notice mints one token per owner
 # (.github/scripts/kskill-app-tokens.mjs). Missing: the job fails saying so.
-# Never: merges a PR other than release-please's own, merges outside a library, merges a commit the gate did not pass,
+# Never: merges a PR other than release-please's own, merges outside a library but a small release, merges a commit the gate did not pass,
 # releases from a fork, merges the release PR while .kheona.json `phase` is "bootstrap".
 #
 # .kheona.json `workflows.releasePlease` (a missing key means the default):
-#   merge     string    "person"; "gate" in a library   above; "gate" and "daily" are refused outside a library
+#   merge     string    "person"; "gate" in a library   above; "gate" and "daily" are refused outside a library, "small" in one
 #   gate      string    "kskill-pr.yml"  (gate, daily) workflow file whose `pull_request` run on the release PR must pass
 #   notify    object    none             { "topic": "<topic>", "event": "<event_type>" }: after a release, sends
 #                                        `repository_dispatch` <event> (payload `tag` and `repository`, this one; one
@@ -67,8 +72,8 @@ jobs:
       actions: read
       id-token: write
     runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
-    # No waiting in it: release-please, a merge, or the tag and the notices.
-    timeout-minutes: 15
+    # Release-please, a merge, or the tag and the notices. Only a small release waits, for checks already ending.
+    timeout-minutes: 30
     # In the job: a fork's skipped run never enters the group. Both merges (this one and Kheona Skill · PR's) are
     # --match-head-commit and tolerate a PR the other one already merged.
     concurrency:
@@ -127,7 +132,8 @@ jobs:
           case "$merge" in
             person) ;;
             gate|daily) [ "$role" = library ] || fail "workflows.releasePlease.merge \"$merge\" is for a library: here merging the release PR releases to production, so a person merges it (\"person\", the default)." ;;
-            *) fail "workflows.releasePlease.merge must be \"person\", \"gate\" or \"daily\" (got \"$merge\")." ;;
+            small) [ "$role" != library ] || fail "workflows.releasePlease.merge \"small\" is for what deploys: a library's release merges with \"gate\"." ;;
+            *) fail "workflows.releasePlease.merge must be \"person\", \"small\", \"gate\" or \"daily\" (got \"$merge\")." ;;
           esac
           {
             echo "gate=$gate"
@@ -204,6 +210,10 @@ jobs:
             echo "merge: person: a person merges the release PR; merging it releases." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          if [ "$MERGE" = small ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            echo "merge: small: Kheona Skill · Main starts this workflow again once this commit passed." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "$MERGE" = daily ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             echo "merge: daily: the release PR is merged by the next workflow_dispatch run (the doctor's, or a person's)." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -216,6 +226,10 @@ jobs:
           fi
           if [ -z "$number" ]; then echo "No release PR open."; exit 0; fi
           sha="$(gh pr view "$number" --json headRefOid --jq .headRefOid)"
+          if [ "$MERGE" = small ]; then
+            KSKILL_MAIN="$GITHUB_SHA" bash "$KSKILL_HOME/.github/scripts/kskill-small-release.sh" "$number" "$sha"
+            exit 0
+          fi
           # No waiting here: the PR's own gate run merges it (Kheona Skill · PR, merge: gate). Only a head the gate
           # already passed (release-please left the PR unchanged) is merged by this run.
           passed="$(gh run list --workflow "$GATE" --event pull_request --commit "$sha" --status success --limit 1 \
@@ -231,10 +245,11 @@ jobs:
 
       # What the person reads before merging: kskill-release.sh notes, between its markers at the end of the body.
       - name: Add the checklist to the release PR
-        if: steps.release.outputs.releases_created != 'true' && steps.config.outputs.merge == 'person'
+        if: steps.release.outputs.releases_created != 'true' && (steps.config.outputs.merge == 'person' || steps.config.outputs.merge == 'small')
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RELEASE_PR: ${{ steps.release.outputs.pr }}
+          MERGE: ${{ steps.config.outputs.merge }}
         run: |
           set -euo pipefail
           number="$(printf '%s' "${RELEASE_PR:-}" | jq -r '.number // empty' 2>/dev/null || true)"
@@ -243,6 +258,12 @@ jobs:
           fork="$(gh api "repos/$GH_REPO" --jq .fork)"
           notes="$(KSKILL_MAIN=origin/main KSKILL_FORK="$fork" bash "$KSKILL_HOME/.github/scripts/kskill-release.sh" notes)"
           [ -n "$notes" ] || exit 0
+          if [ "$MERGE" = small ]; then
+            why="$(KSKILL_MAIN=origin/main KSKILL_FORK="$fork" bash "$KSKILL_HOME/.github/scripts/kskill-release.sh" small)" || why="its changes could not be read"
+            if [ -n "$why" ]; then line="**Waits for a person:**"$'\n'"$(awk '{ print "- " $0 }' <<<"$why")"
+            else line="**Merges itself** once staging passed: only fixes and updates."; fi
+            notes="$(LINE="$line" awk '{ print } /^### Check before you merge$/ { print ""; print ENVIRON["LINE"] }' <<<"$notes")"
+          fi
           body="$(gh pr view "$number" --json body --jq .body | sed '/<!-- kskill-release-notes:start -->/,/<!-- kskill-release-notes:end -->/d')"
           printf '%s\n\n%s\n' "$body" "$notes" > "$RUNNER_TEMP/body.md"
           gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md" > /dev/null

@@ -87,8 +87,13 @@ check "an open PR is touched only in its window"               "$(jq -r .updateN
 check "lock file maintenance on Thursday"                      "$(jq -c .lockFileMaintenance.schedule "$P")" '["* * * * 4"]'
 check "one group for every non-major update"                   "$(jq -c '[.packageRules[] | select(.groupSlug == "all-minor-patch") | .matchUpdateTypes]' "$P")" '[["minor","patch","pin","pinDigest","digest"]]'
 check "no group per ecosystem left"                            "$(jq -c '[.packageRules[] | select(.matchCategories) ] | length' "$P")" 0
-check "one draft for every major"                              "$(jq -c '[.packageRules[] | select(.matchUpdateTypes == ["major"] and .groupSlug == "all") | .draftPR]' "$P")" '[true]'
-check "a 0.x minor goes to the majors' draft"                  "$(jq -r '[.packageRules[] | select(.matchCurrentVersion)][0] | [.groupSlug, .draftPR] | join(" ")' "$P")" "major-all true"
+check "a draft for the majors a person decides"                              "$(jq -c '[.packageRules[] | select(.matchUpdateTypes == ["major"] and .groupSlug == "all") | .draftPR]' "$P")" '[true,true,true]'
+check "any other major: a PR of its own, merged on a clean review, never by Renovate" "$(jq -c '[.packageRules[] | select((.labels // []) | index("major")) | [.automerge, .draftPR, .groupName, .additionalBranchPrefix]]' "$P")" '[[false,null,null,"major-"],[false,null,null,"major-"]]'
+held() { jq -r --arg n "$1" '[.packageRules[] | select(.groupSlug == "all" and .matchPackageNames) | .matchPackageNames[] | capture("^/(?<re>.*)/i$").re as $re | select($n | test($re; "i"))] | length > 0' "$P"; }
+for n in mongodb pymongo ioredis stripe jose jsonwebtoken @simplewebauthn/server ethers bitcoinjs-lib flutter_secure_storage psycopg2; do check "held for a person: $n" "$(held "$n")" true; done
+for n in express printing typescript vite flutter_staggered_grid_view lodash black pylint pgn; do check "not held: $n" "$(held "$n")" false; done
+check "... and its branch keeps one name where a later rule groups it" "$(jq -r '[.packageRules[] | select(.groupSlug and .groupSlug != "all-minor-patch" and .additionalBranchPrefix != "")] | length' "$P")" 0
+check "a held 0.x minor goes to the majors' draft"                  "$(jq -r '[.packageRules[] | select(.matchCurrentVersion and .groupSlug)][0] | [.groupSlug, .draftPR] | join(" ")' "$P")" "major-all true"
 check "the Python patch joins the weekly branch"               "$(jq -r '[.packageRules[] | select(.matchDepNames == ["python"] and .matchUpdateTypes == ["patch"])][0].group.branchTopic' "$P")" all-minor-patch
 check "no-automerge keeps the cadence (no schedule of its own)" "$(jq -c '[has("schedule"), has("updateNotScheduled"), (.lockFileMaintenance | has("schedule"))]' "$HERE/renovate/no-automerge.json")" '[false,false,false]'
 

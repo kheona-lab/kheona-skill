@@ -30,7 +30,10 @@
 #        writes in, on green CI alone (opened by the App, still a merge commit, still stopped by a blocking verdict);
 #      - in a library, release-please's PR (release-please--, labelled `autorelease: pending`, opened by the App),
 #        where `workflows.releasePlease.merge` is "gate" and its gate this workflow, outside the bootstrap phase.
-#      Never: a major, a draft, a commit CI did not pass, a PR whose verdict at its head is blocking or needs-person
+#      - a major update Renovate opened on its own (branch renovate/major-, label `major`;
+#        databases, payments, sign-in, cryptography and runtimes stay in a draft, renovate/default.json), or a repair (label `repaired`, branch
+#        doctor/repair-): only when the review at that commit is clean.
+#      Never: a draft, a commit CI did not pass, a PR whose verdict at its head is blocking or needs-person
 #      (any branch), a person's PR, a fork's PR, the Flutter SDK move, anything but the upstream sync in a fork, and
 #      nothing but release-please's PR where `.kheona.json` `workflows.automerge.enabled` is false (a merge to the
 #      default branch deploys production).
@@ -39,7 +42,8 @@
 #      (a bumped package's install script runs there) and uploads the output when it changed; a second job, which runs
 #      nothing of the PR, commits it to the PR's branch with the App's token, so this workflow runs again on the new
 #      head. The merge never takes a run whose build changed the output.
-#   5. iOS pins, in a Flutter app: when CI failed because Xcode rewrote a committed Package.resolved, the pins-commit job
+#   5. Repair: when CI failed, `kskill-inbox.yml` (job repair) is started with this run (kskill-inbox-repair.yml).
+#   6. iOS pins, in a Flutter app: when CI failed because Xcode rewrote a committed Package.resolved, the pins-commit job
 #      commits what it wrote to an automation's branch, and this workflow runs again on the new head.
 # `pull_request` from a branch of this repository has its secrets (Renovate, the App and @claude push such branches);
 # a fork's PR has none and fails CI's first step by name. Running the merge from the PR's own copy of this file adds no
@@ -96,6 +100,7 @@ jobs:
     permissions:
       contents: read
       actions: read            # earlier iOS packages results (kskill-ios-plan.sh lists the caches)
+      pull-requests: write     # a fix: title over tests or docs alone, corrected
     outputs:
       stack: ${{ steps.stack.outputs.stack }}
       ios: ${{ steps.ios.outputs.run }}
@@ -153,6 +158,17 @@ jobs:
           echo "::error::The PR title is the squash commit's subject, which release-please reads: write it as <type>(<scope>)?(!)?: <what>, type one of feat (minor), fix or perf (patch), refactor, revert, docs, chore, ci, build, test, style (no release). Got: $TITLE"
           exit 1
 
+      # A fix that changes only tests, docs or tooling ships nothing: its title, left as it is, would release a version.
+      # The merge reads the title as it then is. Where it cannot be corrected, nothing is lost but that.
+      - name: Correct a title that would release nothing
+        if: steps.stack.outputs.stack != 'none' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-title.sh"
+
   # A failed first job (a bad title, a stack it could not read) still runs the gate: an empty stack makes the gate
   # read it itself, an empty `ios` makes it decide.
   ci:
@@ -201,6 +217,41 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: bash "$KSKILL_HOME/.github/scripts/kskill-other-checks.sh"
+
+  # CI failed: the cause is looked for now (kskill-inbox-repair.yml). On an automation's PR a repair is pushed; on a
+  # person's, a comment explains it. That run waits for this one to end and stops if the PR moved meanwhile (iOS pins).
+  repair:
+    name: Start a repair
+    needs: [title, ci]
+    if: >-
+      !cancelled() && needs.ci.result == 'failure' && !github.event.repository.fork &&
+      github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'release-please--') &&
+      (!github.event.pull_request.draft || github.event.pull_request.user.type == 'Bot')
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Mint the App token
+        id: app
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          permissions: '{"actions": "write"}'
+
+      - name: Start the repair
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # No inbox here, or an older one: the doctor's next run looks at the failure.
+          gh workflow run kskill-inbox.yml --ref "$DEFAULT_BRANCH" -f job=repair -f run="$GITHUB_RUN_ID" ||
+            echo "::warning::The repair could not be started (Kheona Skill · Inbox)."
 
   review:
     name: Claude review
@@ -298,9 +349,11 @@ jobs:
               or the security of the repository breaks (an API the code still uses removed or changed, a lockfile out of
               step with its manifest, a weakened or deleted test, a credential, a fix that does not fix what it claims).
             - verdict "needs-person": nothing is wrong that you can show, but merging is a judgement call a person
-              makes: a major version, a behaviour or public-API change, a migration, deployment or infrastructure
-              configuration CI cannot exercise.
+              makes: a major version (see below), a behaviour or public-API change, a migration, deployment or
+              infrastructure configuration CI cannot exercise.
             - verdict "ok": neither. Then `findings` is empty.
+            ${{ startsWith(github.event.pull_request.head.ref, 'renovate/major-') && 'This PR is a major update that merges itself on "ok". Read every breaking change of the versions it crosses (the release notes in the PR body, the package''s changelog) and look for each in this repository''s code and configuration. "ok" only when you read them all and none reaches what this repository uses, or the PR already adapts it and a test covers it. "needs-person" when the notes are missing or cut, when it touches a database, payments, sign-in, cryptography, stored data or a native or visual behaviour no test here covers, or when you doubt.' || '' }}
+            ${{ contains(github.event.pull_request.labels.*.name, 'repaired') && 'An automation repaired this PR (the commits with a Kskill-Repair trailer). Judge that repair first: a check made weaker, an error hidden or the update undone is "blocking".' || '' }}
             - findings: at most 5, only for blocking or needs-person, most serious first. Each one: `path` and `line`
               (in the PR head) and `issue`: one sentence, at most 160 characters, the defect and its consequence.
             Short, concise and precise: no praise, no summary or restatement of the diff, no style remarks, no
@@ -697,6 +750,11 @@ jobs:
                   skip "kheona-skill's version unreadable on one side (${from:-?} → ${to:-?}): left for a person."
                 [ "$from" = "$to" ] || skip "kheona-skill v$from → v$to, a major: left for a person."
               fi
+              # A major, or a PR Claude repaired: only on a clean review of this very commit, never on CI alone.
+              if [[ "$branch" == renovate/major-* || "$branch" == doctor/repair-* ]] || [ "$(labelled major)" = true ] || [ "$(labelled repaired)" = true ]; then
+                { [ "$reviewed" = "$head" ] && [ "$said" = ok ]; } ||
+                  skip "a major or repaired update without a clean Claude review of $head (${verdict:-none}): left for a person."
+              fi
               # Reviewed here: the review job ran before this one, so its verdict at this commit is
               # there; a review that did not finish (`failed`) leaves the PR to CI alone.
               if [ "$REVIEWED_HERE" = true ] && [ "$reviewed" != "$head" ]; then
@@ -734,7 +792,7 @@ jobs:
               eligible="reviewed OK to merge and CI green at $head, from $branch" ;;
             release-please--*)
               # A library's release PR (version and changelog only), merged once its gate passed.
-              [ "$ROLE" = library ] || skip "release-please's PR outside a library: left for a person."
+              [ "$ROLE" = library ] || skip "release-please's PR outside a library: Kheona Skill · Release merges a small one once staging passed (workflows.releasePlease.merge \"small\"), a person any other."
               [ "$RP_MERGE" != person ] || skip "workflows.releasePlease.merge is person: a person merges it."
               [ "$RP_MERGE" = gate ] || skip "workflows.releasePlease.merge is $RP_MERGE: Kheona Skill · Release merges it on its next workflow_dispatch run."
               [ "$RP_GATE" = kskill-pr.yml ] || skip "workflows.releasePlease.gate is $RP_GATE, not this workflow: Kheona Skill · Release merges it."

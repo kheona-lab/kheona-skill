@@ -24,7 +24,7 @@ Each shared workflow's header comment lists the keys it reads, their types and d
 | `workflows.local.<file>` | none | A workflow of the repository's own; the value is the reason |
 | `workflows.library.package` | none | The npm name of a library submodule, for the `.env` rule of its services |
 | `workflows.releasePlease.notify` | none | `{"topic", "event"}`: after a release, `repository_dispatch` `<event>` (payload `tag`, `repository`) to each repository of this owner with the topic whose `.gitmodules` points here (a relative URL resolved against that repository) or whose `package.json` names this repository by a commit, one per released tag (`<component>-vX.Y.Z` too); never across owners: a library fork mirrors the tags and sends the same notice to its own owner (`docs/library-forks.md`). With `lib-released`, a Node service's bump-lib or a Flutter app's bump-lib-flutter moves its submodule, and bump-lib-package the commit in `package.json` |
-| `workflows.releasePlease.merge` | `person`; `gate` in a library | Who merges the release PR; `gate` and `daily` are for a library only |
+| `workflows.releasePlease.merge` | `person`; `gate` in a library | Who merges the release PR. `small` (not in a library): a release of fixes and dependency updates merges itself once `main` passed, staging included; anything else waits for a person, and the PR says why. `gate` and `daily` are for a library only |
 
 ## The skill's hooks (`enforce.sh`)
 

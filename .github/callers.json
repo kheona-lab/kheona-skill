@@ -90,7 +90,8 @@
   "kskill-inbox.yml": {
     "caller": "kskill-inbox.yml",
     "dispatchInputs": [
-      "job"
+      "job",
+      "run"
     ],
     "events": {
       "repository_dispatch": {
@@ -109,16 +110,23 @@
               "sentry-triage",
               "mutation",
               "refresh-flutter",
-              "security-scan"
+              "security-scan",
+              "repair"
             ],
             "required": true,
             "type": "choice"
+          },
+          "run": {
+            "default": "",
+            "description": "repair: the failed run's id",
+            "required": false
           }
         }
       }
     },
     "inputTypes": {
-      "job": "choice"
+      "job": "choice",
+      "run": "string"
     },
     "name": "Kheona Skill \u00b7 Inbox",
     "permissions": {

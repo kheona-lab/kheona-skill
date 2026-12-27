@@ -2,7 +2,7 @@
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # Trigger: a push to main (a merged PR)
 # Purpose: the gate once (a green PR run of the same tree reused), then a service's (or a web app's) staging deploy
-# Effect: deploys staging, in a service or a Flutter app with web targets
+# Effect: deploys staging, in a service or a Flutter app with web targets; starts a repair, or a small release
 # Everything a push to `main` starts, in one run, whatever the repository is. Installed as `.github/workflows/kskill-main.yml`.
 #   0. The stack and what main deploys, read from the repository (scripts/kskill-callers.mjs stack, as the callers'
 #      generator reads them): a service (Node or Python, a template included) deploys staging; so does a Flutter app
@@ -14,11 +14,14 @@
 #   2. Staging, in a service or a Flutter app with web targets: `kskill-deploy.yml` (`gate: false`: it needs this run's CI), where `workflows.cd.staging`
 #      is set (skipped before any runner where the Actions variable KSKILL_CD_STAGING is "false"). With
 #      workflows.cd.target "custom", its outputs hand the deploy to the caller's `custom` job.
+#   3. After it: a failure starts its repair (`kskill-inbox.yml`, job repair); a pass starts Kheona Skill · Release where
+#      `workflows.releasePlease.merge` is "small", which merges the release PR when it holds only small changes.
 # The release PR is release-please's (kskill-release-please.yml); production is the version tag merging it creates
 # (kskill-deploy.yml, kskill-deliver.yml). A passed run of this workflow is what that release checks on the commit
 # before it. Never runs from a pull request.
 # Variable: KSKILL_TOKEN_BROKER_URL (the token broker), and the deploy's (AWS_ACCESS_KEY_ID,
-# AWS_SECRET_ACCESS_KEY, SLACK_WEBHOOK_URL), all passed on. No .kheona.json keys of its own: the deploy's `workflows.cd`.
+# AWS_SECRET_ACCESS_KEY, SLACK_WEBHOOK_URL), all passed on. .kheona.json: the deploy's
+# `workflows.cd`, and `workflows.releasePlease.merge`.
 name: Kheona Skill · Main
 
 on:
@@ -58,6 +61,7 @@ jobs:
     outputs:
       stack: ${{ steps.read.outputs.stack }}
       deploys: ${{ steps.read.outputs.deploys }}
+      small: ${{ steps.read.outputs.small }}
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -79,6 +83,7 @@ jobs:
         run: |
           read_stack=$(node "$KSKILL_HOME/scripts/kskill-callers.mjs" stack)
           tee -a "$GITHUB_OUTPUT" <<<"$read_stack"
+          [ ! -f .kheona.json ] || echo "small=$(jq -r '.workflows.releasePlease.merge == "small"' .kheona.json)" | tee -a "$GITHUB_OUTPUT"
 
   ci:
     name: CI
@@ -110,3 +115,66 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  # Failed: its cause is looked for now, not at the doctor's next run (kskill-inbox-repair.yml).
+  repair:
+    name: Start a repair
+    needs: [stack, ci, staging]
+    if: >-
+      !cancelled() && !github.event.repository.fork && contains(needs.*.result, 'failure')
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Mint the App token
+        id: app
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          permissions: '{"actions": "write"}'
+
+      - name: Start the repair
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # No inbox here, or an older one: the doctor's next run looks at the failure.
+          gh workflow run kskill-inbox.yml --ref "$DEFAULT_BRANCH" -f job=repair -f run="$GITHUB_RUN_ID" ||
+            echo "::warning::The repair could not be started (Kheona Skill · Inbox)."
+
+  # workflows.releasePlease.merge "small": this commit passed, staging included, so Kheona Skill · Release may merge the
+  # release PR; it decides (kskill-release.sh small).
+  release:
+    name: Start the release
+    needs: [stack, ci, staging]
+    if: >-
+      !cancelled() && !github.event.repository.fork && needs.stack.outputs.small == 'true' && needs.ci.result == 'success' &&
+      (needs.staging.result == 'success' || needs.staging.result == 'skipped')
+    runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Mint the App token
+        id: app
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          permissions: '{"actions": "write"}'
+
+      - name: Start Kheona Skill · Release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run kskill-release-please.yml --ref "$DEFAULT_BRANCH"

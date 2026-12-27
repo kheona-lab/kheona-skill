@@ -10,6 +10,10 @@
 # Usage, from a full clone (fetch-depth 0, tags fetched): bash kskill-release.sh notes
 #   prints the section, or nothing where this repository releases nothing to production (a library, a template,
 #   workflows.cd.enabled or .prod false).
+#   bash kskill-release.sh small
+#   prints why this release waits for a person, one reason per line; nothing when it is small: fixes and dependency
+#   updates only, with no migration, configuration, environment variable, native setting or infrastructure change and no
+#   submodule moving to another major. Read by `workflows.releasePlease.merge: "small"`. An error exits non-zero: not small.
 # Env: KSKILL_MAIN (default origin/main), GITHUB_REPOSITORY, KSKILL_FORK (true in a fork).
 set -euo pipefail
 
@@ -199,7 +203,31 @@ notes() {
   echo '<!-- kskill-release-notes:end -->'
 }
 
+# Why a person merges this release: from the same changes and risks as the notes, whatever they do not know included.
+small() {
+  local reason held risks
+  reason=$(skip_reason)
+  if [ -n "$reason" ]; then echo "$reason"; return 0; fi
+  BASE=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$MAIN" 2>/dev/null || true)
+  if [ -z "$BASE" ]; then echo "the first release"; return 0; fi
+  changes "$BASE..$MAIN" > "$WORK/changes"
+  # Any type but these (feat, one it cannot read): a person's. A breaking change is one of the risks below.
+  held=$(awk -F "$US" '$1 !~ /^(fix|perf|deps|revert|refactor|chore|ci|build|docs|test|style)$/ { printf "%s%s (%s)", (n++ ? ", " : ""), ($5 != "" ? "#" $5 : $6), $1 }' "$WORK/changes")
+  [ -z "$held" ] || echo "more than fixes and updates: $held"
+  if [ "$(git show "$BASE:.kheona.json" 2>/dev/null | jq -cS '.workflows.cd' 2>/dev/null)" != "$(git show "$MAIN:.kheona.json" | jq -cS '.workflows.cd')" ]; then
+    echo "where it deploys changed (.kheona.json workflows.cd)"
+  fi
+  # What staging has already exercised is no reason to wait: the image, the pipeline, the lockfiles, a submodule within
+  # its major.
+  risks=$(risks_markdown "$WORK/changes")
+  sed -nE -e '/^- \*\*(Pipeline|Dependencies)\*\*/d' \
+    -e '/^- \*\*Submodule\*\*/{/a major version|Versions unknown/!d;}' \
+    -e '/^- \*\*Image or infrastructure\*\*/{/`(k8s|kubernetes|helm|deploy|infra|terraform)\//!d;}' \
+    -e 's/^- //p' <<<"$risks"
+}
+
 case "${1:-}" in
   notes) notes ;;
-  *) echo "usage: kskill-release.sh notes" >&2; exit 64 ;;
+  small) small ;;
+  *) echo "usage: kskill-release.sh notes|small" >&2; exit 64 ;;
 esac

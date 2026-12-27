@@ -25,6 +25,7 @@ case "$path" in
   */pulls/*) f=pr.json ;;
   */actions/runs\?*) f=runs.json; [ -f "$FAKE/runs.next.json" ] && [ -f "$FAKE/runs.json" ] && { jq -r "$jqx" "$FAKE/runs.json"; mv "$FAKE/runs.next.json" "$FAKE/runs.json"; exit 0; } ;;
   */releases/tags/*) f=release.json ;;
+  */contents/.kheona.json*) f=config.json ;;
   repos/o/r) f=repo.json ;;
   */collaborators/*/permission) f="perm-$(cut -d/ -f5 <<<"$path").json" ;;
   *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
@@ -78,6 +79,12 @@ good; put pr.json '{"head":{"ref":"release-please--branches--main","repo":{"full
 out=$(run push refs/tags/v1.10.0);              check "a fork's release-please branch: refused"    "$out" "release PR"
 good; put pr.json '{"head":{"ref":"release-please--branches--main","repo":{"full_name":"o/r"}},"merged_by":{"login":"app[bot]","type":"Bot"}}'
 out=$(run push refs/tags/v1.10.0);              check "merged by a bot: refused"                   "$out" 'only a person releases'
+mode() { put config.json "{\"content\":\"$(printf '%s' "$1" | base64 | tr -d '\n')\"}"; }
+mode '{"workflows":{"releasePlease":{"merge":"small"}}}'
+out=$(KSKILL_BOT='app[bot]' run push refs/tags/v1.10.0);  check "merged by the App, small releases on: prod" "$out" '^environment=prod$'
+out=$(KSKILL_BOT='other[bot]' run push refs/tags/v1.10.0); check "merged by another bot: refused"  "$out" 'only a person releases'
+mode '{"role":"project"}'
+out=$(KSKILL_BOT='app[bot]' run push refs/tags/v1.10.0);  check "merged by the App, small releases off: refused" "$out" 'is not "small"'
 good; put pr.json '{"head":{"ref":"release-please--branches--main","repo":{"full_name":"o/r"}},"merged_by":{"login":"bob","type":"User"}}'
 out=$(run push refs/tags/v1.10.0);              check "merged by a reader: refused"                "$out" "has 'read' access"
 good; put runs.json '{"workflow_runs":[{"path":".github/workflows/kskill-main.yml","head_branch":"main","status":"completed","conclusion":"failure","html_url":"x"}]}'

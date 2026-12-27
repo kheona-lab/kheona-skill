@@ -165,6 +165,18 @@ reset; pr $R y; verdict ok $HEAD
 check "renovate, ok at head: merged"                                "$(merge $R)" '^number=7$'
 reset; pr $R y; verdict failed $HEAD
 check "renovate, review failed at head: CI alone decides"           "$(merge $R)" '^number=7$'
+M=renovate/major-printing-6.x
+reset; pr $M y; verdict ok $HEAD
+check "a major, reviewed clean: merged"                             "$(merge $M)" '^number=7$'
+reset; pr $M y; verdict failed $HEAD
+check "a major, review failed: never on CI alone"                   "$(merge $M)" 'without a clean Claude review'
+reset; pr $M y
+check "a major, no review here: never on CI alone"                  "$(merge $M REVIEWED_HERE=false)" 'without a clean Claude review'
+D=doctor/repair-abc1234-42
+reset; pr $D y; verdict failed $HEAD
+check "a repair of main, review failed: never on CI alone"          "$(merge $D)" 'without a clean Claude review'
+reset; pr $R y; put pr.json "$(jq -c '.labels += [{"name":"repaired"}]' "$FAKE/pr.json")"; verdict failed $HEAD
+check "a repaired update, review failed: never on CI alone"         "$(merge $R)" 'without a clean Claude review'
 reset; pr $R y
 check "renovate, no verdict at its head: not merged"                "$(merge $R)" 'no Claude review of'
 check "renovate, no review here: CI alone decides"                  "$(merge $R REVIEWED_HERE=false)" '^number=7$'

@@ -12,7 +12,9 @@
 #   1. the ref is refs/tags/vMAJOR.MINOR.PATCH, nothing looser;
 #   2. the tagged commit is on the default branch (the compare API: the checkout is shallow);
 #   3. a push (the release): the tag is the newest version tag, and the commit is the squash merge of a
-#      release-please PR of this repository, merged by a person (not a bot) with write access;
+#      release-please PR of this repository, merged by a person (not a bot) with write access, or by the App (KSKILL_BOT)
+#      where the default branch's .kheona.json says workflows.releasePlease.merge "small" (a small release merges itself:
+#      kskill-release-please.yml);
 #      a dispatch (a rollback, or the same release again), or a push in a fork (release-please never runs in one: a
 #      person publishes the parent's version there): the tag is a published release, and the person who started the
 #      run (triggering_actor) has write access;
@@ -22,7 +24,7 @@
 # Writes environment=staging|prod and, for prod, version=<tag> to $GITHUB_OUTPUT; for a release (4), tested=<the commit
 # before>, whose staging image production may reuse (kskill-release-image.sh).
 # Env: GH_TOKEN (contents, pull-requests and actions read), GH_REPO, EVENT_NAME, GITHUB_REF, GITHUB_SHA,
-# DEFAULT_BRANCH, ACTOR (github.triggering_actor), DRY_RUN. Never writes to GitHub.
+# DEFAULT_BRANCH, ACTOR (github.triggering_actor), DRY_RUN, KSKILL_BOT (the App's login). Never writes to GitHub.
 set -uo pipefail
 
 out=${GITHUB_OUTPUT:-/dev/stdout}
@@ -69,8 +71,11 @@ if [ "$EVENT_NAME" = push ] && [ "$fork" != true ]; then
     --jq '"\(.head.ref) \(.head.repo.full_name // "-") \(.merged_by.login // "-") \(.merged_by.type // "-")"')
   [[ "$head" == release-please--* ]] && [ "$head_repo" = "$GH_REPO" ] ||
     fail "PR #$pr ($head) is not this repository's release PR: only its merge releases."
-  [ "$merger_type" = User ] || fail "PR #$pr was merged by $merger ($merger_type): only a person releases."
-  person "$merger"
+  if [ "$merger_type" = User ]; then person "$merger"
+  elif [ -n "${KSKILL_BOT:-}" ] && [ "$merger" = "$KSKILL_BOT" ]; then
+    mode=$(api "repos/$GH_REPO/contents/.kheona.json?ref=$main" --jq '.content | gsub("\n"; "") | @base64d | fromjson | .workflows.releasePlease.merge // "person"')
+    [ "$mode" = small ] || fail "PR #$pr was merged by $merger, and workflows.releasePlease.merge is not \"small\": only a person releases."
+  else fail "PR #$pr was merged by $merger ($merger_type): only a person releases."; fi
   # 4
   parent=$(api "repos/$GH_REPO/commits/$GITHUB_SHA" --jq '.parents[0].sha // empty')
   [ -n "$parent" ] || fail "$GITHUB_SHA has no parent to have been tested on staging."

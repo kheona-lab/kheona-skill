@@ -25,6 +25,27 @@
       "labels": [
         "dependencies"
       ]
+    },
+    {
+      "description": "Majors stay one draft here: nothing may merge without a person.",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "major updates",
+      "groupSlug": "all",
+      "draftPR": true,
+      "additionalBranchPrefix": ""
+    },
+    {
+      "description": "A 0.x package's minor too.",
+      "matchCurrentVersion": "/^[\\^~]?0\\./",
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": "major updates",
+      "groupSlug": "major-all",
+      "draftPR": true,
+      "additionalBranchPrefix": ""
     }
   ]
 }

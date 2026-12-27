@@ -47,4 +47,4 @@ PR, and the Guard on every PR and push.
 **Periodic jobs have no `schedule:`.** The inbox (`kskill-inbox.yml`: Sentry triage, mutation testing, the Flutter SDK
 refresh, the security scan, a library bump, a fork's upstream sync) is started by a notice from another repository or by
 a dispatch, `gh workflow run kskill-inbox.yml -f job=<job>`, from the owner's own scheduler at the cadence each job
-states. Which jobs a repository needs: `scripts/kskill-repo-check.sh --json`, key `jobs`.
+states. Its repair job is started by the run that failed. Which jobs a repository needs: `scripts/kskill-repo-check.sh --json`, key `jobs`.

@@ -99,7 +99,7 @@ test('a workflow that runs the repository\'s own code gets the shared read-only 
 test('a workflow gets its own ceiling, also when it names no permissions', () => {
   const wide = { ...policy, maxPermissions: { contents: 'write', pull_requests: 'write', issues: 'write', actions: 'write', checks: 'read', workflows: 'write' } };
   const deploy = { ...claims, job_workflow_ref: ref('kskill-deploy.yml') };
-  assert.deepEqual(decide(deploy, {}, wide).permissions, { contents: 'write' });
+  assert.deepEqual(decide(deploy, {}, wide).permissions, { contents: 'write', actions: 'write' });
   assert.throws(() => decide(deploy, { permissions: { workflows: 'write' } }, wide), /workflows/);
   assert.deepEqual(decide(deploy, {}, { ...wide, maxPermissions: { contents: 'read' } }).permissions, { contents: 'read' }, 'never above the policy');
 });
