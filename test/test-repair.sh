@@ -31,6 +31,7 @@ say('sentry', decide(run(), pr('fix/sentry-x'), st()));
 say('main', decide(main(), null, st()));
 say('oldmain', decide(main(), null, st({ head: 'b' })));
 say('openmain', decide(main(), null, st({ openRepair: 'u' })));
+say('mainagain', decide(main(), null, st({ merged: 2 })));
 say('tag', decide(main({ path: '.github/workflows/kskill-deploy.yml', head_branch: 'v1.0.0' }), null, st({ head: 'b' })));
 say('fork', decide(main(), null, st({ fork: true })));
 say('elsewhere', decide(run({ head_repository: { full_name: 'x/r' } }), pr('renovate/x'), st()));
@@ -45,6 +46,7 @@ check "a person on such a branch: only told" "$out" '^posing: comment 1$'; check
 check "a draft: nothing" "$out" '^draft: none'; check "the same commit: nothing" "$out" '^again: none'; check "three comments at most" "$out" '^many: none'
 check "a PR that moved: nothing" "$out" '^moved: none'; check "the release PR: nothing" "$out" '^release: none'; check "a Sentry fix: its own triage" "$out" '^sentry: sentry'
 check "main: a PR" "$out" '^main: pr 1$'; check "main, a later commit: nothing" "$out" '^oldmain: none'; check "main, one at a time" "$out" '^openmain: none'
+check "main, a third repair in three days: counted" "$out" '^mainagain: pr 3$'
 check "a release that did not deploy: a PR" "$out" '^tag: pr 1$'; check "a fork: nothing" "$out" '^fork: none'
 check "another repository: nothing" "$out" '^elsewhere: none'; check "a green run: nothing" "$out" '^green: none'; check "another workflow: nothing" "$out" '^other: none'
 check "the network, not a test's own numbers" "$out" '^transient true false false$'; check "a log without times and colours" "$out" '^tail "red"$'
@@ -76,7 +78,7 @@ save() { git add -AN; git diff HEAD --no-ext-diff --no-renames > "$T/d/fix.patch
 publish() { # publish <mode> <fix json|null> [pr author branch]
   : > "$F/log"; : > "$F/body"; echo "open $SHA" > "$F/state"; echo "${COMMENTS:-[]}" > "$F/comments"; echo "${ISSUES:-[]}" > "$F/issues"
   local pr=null; [ "$1" = pr ] || pr='{"n":7,"branch":"renovate/x"}'
-  printf '{"mode":"%s","attempt":1,"run":{"id":"42","url":"https://run/42","name":"Kheona Skill · Main","sha":"%s"},"pr":%s,"failures":[{"job":"CI"}]}' "$1" "$SHA" "$pr" > "$T/d/repair.json"
+  printf '{"mode":"%s","attempt":%s,"run":{"id":"42","url":"https://run/42","name":"Kheona Skill · Main","sha":"%s"},"pr":%s,"failures":[{"job":"CI"}]}' "$1" "${ATTEMPT:-1}" "$SHA" "$pr" > "$T/d/repair.json"
   printf '{"cause":"a <!-- x --> broke, ping @ann","where":"src/a.js:1","action":"set the secret","suggestion":"let a = 2;","fix":%s}' "$2" > "$T/d/proposal.json"
   GH_REPO=o/r KSKILL_BOT='bot[bot]' DEFAULT_BRANCH=main node "$S" publish --dir "$T/d" 2>&1; git -C "$R" checkout -q -f "$SHA"
 }
@@ -100,6 +102,7 @@ ln -s /etc/passwd src/l; refused "a link" 'a file mode'
 : > "$T/d/fix.patch"; out=$(publish push "$FIX"); check "no patch: explained" "$out" 'no patch'
 echo 'let a = 2;' > src/a.js; save; out=$(publish pr "$FIX"); check "main: a PR" "$out" 'Repair opened: .*/pull/9'
 check "... on a doctor/ branch" "$(cat "$F/log")" "pr create .*--head doctor/repair-${SHA:0:7}-42 --base main --title fix\\(a\\): two"
+out=$(ATTEMPT=3 publish pr "$FIX"); check "main, two repairs already merged: an issue" "$out" 'Issue filed'; check "... saying so" "$(cat "$F/body")" '2 repairs merged in three days'
 out=$(publish pr null); check "main, no fix: an issue" "$out" 'Issue filed'
 check "... waiting on a person, saying what for" "$(head -1 "$F/body")" '^Waiting on: a person \(set the secret\)$'
 check "... that the doctor closes once green" "$(cat "$F/body")" 'Kheona doctor.*kskill-rules\.workflows\.default-branch-green'
@@ -113,6 +116,8 @@ COMMENTS="[{\"id\":3,\"user\":{\"login\":\"bot[bot]\"},\"body\":\"<!-- kskill-re
 publish comment null > /dev/null; check "... updated in place" "$(cat "$F/log")" 'PATCH repos/o/r/issues/comments/3'; check "... and counted" "$(cat "$F/body")" 'kskill-repair: 2 '
 COMMENTS='[]'
 
+# A crash in node must fail the step that runs it.
+check "both pipes keep node's exit code" "$(grep -c 'shell: bash   # pipefail' "$HERE/.github/workflows/kskill-inbox-repair.yml")" '^2$'
 # ---- wiring ----------------------------------------------------------------------------------------------------------
 W="$HERE/.github/workflows"
 job() { awk -v j="  $2:" '$0 == j { f = 1; print; next } f && /^  [a-z-]+:$/ { exit } f' "$W/$1"; }

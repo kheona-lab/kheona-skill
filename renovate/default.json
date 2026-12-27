@@ -18,7 +18,7 @@
     "dependencies"
   ],
   "prHourlyLimit": 0,
-  "prConcurrentLimit": 5,
+  "prConcurrentLimit": 0,
   "platformAutomerge": false,
   "automergeType": "pr",
   "automergeStrategy": "squash",
@@ -112,7 +112,7 @@
       ]
     },
     {
-      "description": "K1.4: a major update, each package (or monorepo) in a PR of its own, labelled `major` and `automerge`: Kheona Skill · PR merges it once CI passed and Claude, who reads its breaking changes against the code, finds none that reaches it; a failing one is repaired on its branch (kskill-inbox-repair.yml). Renovate's own automerge stays off here: it would merge on CI alone. Opened on Mondays.",
+      "description": "K1.4: a major update, each package (or monorepo) in a PR of its own, labelled `major` and `automerge`: Kheona Skill · PR merges it once CI passed and Claude, who reads its breaking changes against the code, finds none that reaches it; a failing one is repaired on its branch (kskill-inbox-repair.yml). Renovate's own automerge stays off here: it would merge on CI alone. Opened on Mondays. Held back while 5 PRs are open; the weekly update never is.",
       "matchUpdateTypes": [
         "major"
       ],
@@ -122,10 +122,11 @@
         "automerge",
         "major"
       ],
-      "additionalBranchPrefix": "major-"
+      "additionalBranchPrefix": "major-",
+      "prConcurrentLimit": 5
     },
     {
-      "description": "A 0.x package's minor is a breaking release (semver 0.y): treated as a major.",
+      "description": "A 0.x package's minor is a breaking release (semver 0.y): treated as a major. Held back while 5 PRs are open; the weekly update never is.",
       "matchCurrentVersion": "/^[\\^~]?0\\./",
       "matchUpdateTypes": [
         "minor"
@@ -138,7 +139,20 @@
         "automerge",
         "major"
       ],
-      "additionalBranchPrefix": "major-"
+      "additionalBranchPrefix": "major-",
+      "prConcurrentLimit": 5
+    },
+    {
+      "description": "0.x packages released together move together.",
+      "matchPackageNames": [
+        "@opentelemetry/**",
+        "opentelemetry-**"
+      ],
+      "matchCurrentVersion": "/^[\\^~]?0\\./",
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": "opentelemetry"
     },
     {
       "description": "A major a person decides: what holds data, money or identity, and what everything runs on. One draft PR (renovate/major-all), never merged automatically. Databases, payments, sign-in and cryptography, by name; add a repository's own in its renovate.json.",
@@ -146,10 +160,10 @@
         "major"
       ],
       "matchPackageNames": [
-        "/(^|[/@_-])(mongo|mongodb|mongoose|pymongo|motor|beanie|redis|ioredis|postgres|postgresql|pg|psycopg\\d?|mysql\\d?|mariadb|sqlite\\d?|sqlalchemy|alembic|prisma|typeorm|sequelize|knex|elasticsearch|opensearch|kafka\\w*|rabbitmq|amqplib)([/_.-]|$)/i",
-        "/(stripe|paypal|adyen|braintree|in_app_purchase|storekit|billing)/i",
-        "/(auth|oauth|oidc|openid|passport|passkey|webauthn|jose|jwt|jsonwebtoken|bcrypt|argon2|zitadel|sumsub|secure_storage)/i",
-        "/(crypto|cipher|bitcoin|ethers|web3|viem|solana|hardhat|openzeppelin|noble|secp256k1|bip\\d+)/i"
+        "/(^|[/@_-])(mongo|mongodb|mongoose|pymongo|motor|beanie|redis|ioredis|postgres|postgresql|pg|psycopg\\d?|asyncpg|mysql\\d?|aiomysql|mariadb|sqlite\\d?|sqflite|drift|hive|isar|objectbox|sqlalchemy|alembic|prisma|typeorm|sequelize|knex|firestore|dynamodb|elasticsearch|opensearch|clickhouse|kafka\\w*|rabbitmq|amqplib)([/_.-]|$)/i",
+        "/(stripe|paypal|adyen|braintree|in_app_purchase|purchases|storekit|billing)/i",
+        "/(auth|oauth|oidc|openid|sign[_-]?in|saml|ldap|keycloak|cognito|firebase|supabase|passport|passkey|webauthn|jose|jwt|jsonwebtoken|bcrypt|argon2|zitadel|sumsub|secure_storage|session)/i",
+        "/(crypto|cipher|castle|sodium|nacl|node-forge|openpgp|bitcoin|ethers|web3|viem|solana|hardhat|openzeppelin|noble|secp256k1|bip\\d+)/i"
       ],
       "groupName": "major updates",
       "groupSlug": "all",
@@ -166,10 +180,10 @@
         "minor"
       ],
       "matchPackageNames": [
-        "/(^|[/@_-])(mongo|mongodb|mongoose|pymongo|motor|beanie|redis|ioredis|postgres|postgresql|pg|psycopg\\d?|mysql\\d?|mariadb|sqlite\\d?|sqlalchemy|alembic|prisma|typeorm|sequelize|knex|elasticsearch|opensearch|kafka\\w*|rabbitmq|amqplib)([/_.-]|$)/i",
-        "/(stripe|paypal|adyen|braintree|in_app_purchase|storekit|billing)/i",
-        "/(auth|oauth|oidc|openid|passport|passkey|webauthn|jose|jwt|jsonwebtoken|bcrypt|argon2|zitadel|sumsub|secure_storage)/i",
-        "/(crypto|cipher|bitcoin|ethers|web3|viem|solana|hardhat|openzeppelin|noble|secp256k1|bip\\d+)/i"
+        "/(^|[/@_-])(mongo|mongodb|mongoose|pymongo|motor|beanie|redis|ioredis|postgres|postgresql|pg|psycopg\\d?|asyncpg|mysql\\d?|aiomysql|mariadb|sqlite\\d?|sqflite|drift|hive|isar|objectbox|sqlalchemy|alembic|prisma|typeorm|sequelize|knex|firestore|dynamodb|elasticsearch|opensearch|clickhouse|kafka\\w*|rabbitmq|amqplib)([/_.-]|$)/i",
+        "/(stripe|paypal|adyen|braintree|in_app_purchase|purchases|storekit|billing)/i",
+        "/(auth|oauth|oidc|openid|sign[_-]?in|saml|ldap|keycloak|cognito|firebase|supabase|passport|passkey|webauthn|jose|jwt|jsonwebtoken|bcrypt|argon2|zitadel|sumsub|secure_storage|session)/i",
+        "/(crypto|cipher|castle|sodium|nacl|node-forge|openpgp|bitcoin|ethers|web3|viem|solana|hardhat|openzeppelin|noble|secp256k1|bip\\d+)/i"
       ],
       "groupName": "major updates",
       "groupSlug": "major-all",
@@ -197,6 +211,31 @@
       ],
       "groupName": "major updates",
       "groupSlug": "all",
+      "draftPR": true,
+      "labels": [
+        "dependencies"
+      ],
+      "additionalBranchPrefix": ""
+    },
+    {
+      "description": "The same managers' 0.x minors.",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose",
+        "kubernetes",
+        "terraform",
+        "github-actions",
+        "nvm",
+        "nodenv",
+        "pyenv",
+        "custom.regex"
+      ],
+      "matchCurrentVersion": "/^[\\^~]?0\\./",
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": "major updates",
+      "groupSlug": "major-all",
       "draftPR": true,
       "labels": [
         "dependencies"

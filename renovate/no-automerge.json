@@ -27,17 +27,21 @@
       ]
     },
     {
-      "description": "Majors stay one draft here: nothing may merge without a person.",
+      "description": "Majors stay one draft here: nothing may merge without a person. Not Python's runtime nor kheona-skill, which keep their own PR.",
       "matchUpdateTypes": [
         "major"
       ],
       "groupName": "major updates",
       "groupSlug": "all",
       "draftPR": true,
-      "additionalBranchPrefix": ""
+      "additionalBranchPrefix": "",
+      "matchDepNames": [
+        "!python",
+        "!/(^|/)kheona-skill(/|$)/"
+      ]
     },
     {
-      "description": "A 0.x package's minor too.",
+      "description": "A 0.x package's minor too. Not Python's runtime nor kheona-skill, which keep their own PR.",
       "matchCurrentVersion": "/^[\\^~]?0\\./",
       "matchUpdateTypes": [
         "minor"
@@ -45,7 +49,11 @@
       "groupName": "major updates",
       "groupSlug": "major-all",
       "draftPR": true,
-      "additionalBranchPrefix": ""
+      "additionalBranchPrefix": "",
+      "matchDepNames": [
+        "!python",
+        "!/(^|/)kheona-skill(/|$)/"
+      ]
     }
   ]
 }

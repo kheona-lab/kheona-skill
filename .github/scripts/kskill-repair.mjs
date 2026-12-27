@@ -11,7 +11,7 @@
 //   push     an automation's PR (Renovate, a library or SDK bump, doctor/, claude/): a commit on its branch, twice at
 //            most; the PR's own CI, then Claude's review, judge it. Without a fix, a comment
 //   comment  a person's PR, not a draft: one comment, updated in place, three times at most. Its branch is never touched
-//   pr       the default branch or a version tag: a doctor/repair- PR; without a fix, one issue per workflow
+//   pr       the default branch or a version tag: a doctor/repair- PR, two in three days at most; without a fix, one issue per workflow
 //   none     nothing to do: `why` says it (superseded, a fork, a release PR, the limit reached...)
 // Env: GH_REPO, KSKILL_BOT, DEFAULT_BRANCH, and gh signed in as the App.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -69,7 +69,7 @@ export function decide(run, pr, state) {
   if (!tag && run.head_branch !== state.defaultBranch) return none('not the default branch');
   if (!tag && run.head_sha !== state.head) return none('a later commit is on the default branch: its own run decides');
   if (state.openRepair) return none(`a repair is already open: ${state.openRepair}`);
-  return { mode: 'pr', attempt: 1 };
+  return { mode: 'pr', attempt: (state.merged || 0) + 1 };
 }
 
 // A repair's patch: null when it may be used, else why not. `deps`: an automation's PR, where a manifest may change.
@@ -118,7 +118,7 @@ function collect() {
   const every = Number(process.env.KSKILL_REPAIR_INTERVAL ?? 15);
   for (let i = 0; run.status !== 'completed' && i < 40; i += 1) { pause(every); run = JSON.parse(api(`repos/${repo}/actions/runs/${id}`)); }
   const main = process.env.DEFAULT_BRANCH || 'main';
-  const state = { repo, bot, defaultBranch: main, fork: api(`repos/${repo}`, '.fork') === 'true', head: api(`repos/${repo}/commits/${main}`, '.sha'), pushes: 0, comments: 0, said: null, openRepair: null };
+  const state = { repo, bot, defaultBranch: main, fork: api(`repos/${repo}`, '.fork') === 'true', head: api(`repos/${repo}/commits/${main}`, '.sha'), pushes: 0, comments: 0, said: null, openRepair: null, merged: 0 };
   let pr = null;
   if (run.event === 'pull_request') {
     const p = JSON.parse(gh(['pr', 'list', '-R', repo, '--state', 'open', '--head', run.head_branch, '--json', 'number,author,headRefName,headRefOid,isDraft,isCrossRepository,commits,url']))
@@ -131,6 +131,9 @@ function collect() {
     }
   } else {
     state.openRepair = gh(['pr', 'list', '-R', repo, '--state', 'open', '--limit', '100', '--json', 'headRefName,url', '--jq', '[.[] | select(.headRefName | startswith("doctor/repair-")) | .url][0] // ""']) || null;
+    // Repairs merged in the last three days that did not settle it: past the limit, a person's.
+    const since = new Date(Date.now() - 3 * 864e5).toISOString();
+    state.merged = Number(gh(['pr', 'list', '-R', repo, '--state', 'merged', '--limit', '50', '--json', 'headRefName,mergedAt', '--jq', `[.[] | select((.headRefName | startswith("doctor/repair-")) and .mergedAt > "${since}")] | length`])) || 0;
   }
   let what = decide(run, pr, state);
   const failures = [];
@@ -210,6 +213,7 @@ function publish() {
     return;
   }
   // The default branch, or a release.
+  if (!refused && r.attempt > MAX_PUSHES) refused = `${MAX_PUSHES} repairs merged in three days did not settle it`;
   const base = process.env.DEFAULT_BRANCH || 'main';
   if (!refused) {
     git(root, 'checkout', '--quiet', '--detach', `origin/${base}`);

@@ -109,6 +109,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # A private library's version tags, for "Check before you merge" and a small release. None shared: versions unknown.
+      - name: Mint the library token
+        id: shared
+        if: hashFiles('.gitmodules') != ''
+        continue-on-error: true
+        uses: $/.github/actions/kskill-token
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          shared: 'true'
+          permissions: '{"contents": "read"}'
+
       - name: Read the configuration
         id: config
         run: |
@@ -204,6 +215,7 @@ jobs:
           RELEASE_PR: ${{ steps.release.outputs.pr }}
           GATE: ${{ steps.config.outputs.gate }}
           MERGE: ${{ steps.config.outputs.merge }}
+          SHARED_TOKEN: ${{ steps.shared.outputs.token }}
         run: |
           set -euo pipefail
           if [ "$MERGE" = person ]; then
@@ -227,7 +239,7 @@ jobs:
           if [ -z "$number" ]; then echo "No release PR open."; exit 0; fi
           sha="$(gh pr view "$number" --json headRefOid --jq .headRefOid)"
           if [ "$MERGE" = small ]; then
-            KSKILL_MAIN="$GITHUB_SHA" bash "$KSKILL_HOME/.github/scripts/kskill-small-release.sh" "$number" "$sha"
+            KSKILL_MAIN="$GITHUB_SHA" KSKILL_SHARED_TOKEN="$SHARED_TOKEN" bash "$KSKILL_HOME/.github/scripts/kskill-small-release.sh" "$number" "$sha"
             exit 0
           fi
           # No waiting here: the PR's own gate run merges it (Kheona Skill · PR, merge: gate). Only a head the gate
@@ -250,16 +262,17 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RELEASE_PR: ${{ steps.release.outputs.pr }}
           MERGE: ${{ steps.config.outputs.merge }}
+          SHARED_TOKEN: ${{ steps.shared.outputs.token }}
         run: |
           set -euo pipefail
           number="$(printf '%s' "${RELEASE_PR:-}" | jq -r '.number // empty' 2>/dev/null || true)"
           [ -n "$number" ] || number="$(gh pr list --state open --label 'autorelease: pending' --json number --jq '.[0].number // empty')"
           [ -n "$number" ] || { echo "No release PR open."; exit 0; }
           fork="$(gh api "repos/$GH_REPO" --jq .fork)"
-          notes="$(KSKILL_MAIN=origin/main KSKILL_FORK="$fork" bash "$KSKILL_HOME/.github/scripts/kskill-release.sh" notes)"
+          notes="$(KSKILL_MAIN=origin/main KSKILL_FORK="$fork" KSKILL_SHARED_TOKEN="$SHARED_TOKEN" bash "$KSKILL_HOME/.github/scripts/kskill-release.sh" notes)"
           [ -n "$notes" ] || exit 0
           if [ "$MERGE" = small ]; then
-            why="$(KSKILL_MAIN=origin/main KSKILL_FORK="$fork" bash "$KSKILL_HOME/.github/scripts/kskill-release.sh" small)" || why="its changes could not be read"
+            why="$(KSKILL_MAIN=origin/main KSKILL_FORK="$fork" KSKILL_SHARED_TOKEN="$SHARED_TOKEN" bash "$KSKILL_HOME/.github/scripts/kskill-release.sh" small)" || why="its changes could not be read"
             if [ -n "$why" ]; then line="**Waits for a person:**"$'\n'"$(awk '{ print "- " $0 }' <<<"$why")"
             else line="**Merges itself** once staging passed: only fixes and updates."; fi
             notes="$(LINE="$line" awk '{ print } /^### Check before you merge$/ { print ""; print ENVIRON["LINE"] }' <<<"$notes")"

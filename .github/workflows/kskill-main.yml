@@ -155,7 +155,7 @@ jobs:
     needs: [stack, ci, staging]
     if: >-
       !cancelled() && !github.event.repository.fork && needs.stack.outputs.small == 'true' && needs.ci.result == 'success' &&
-      (needs.staging.result == 'success' || needs.staging.result == 'skipped')
+      (needs.staging.result == 'success' || (needs.staging.result == 'skipped' && needs.stack.outputs.deploys != 'true'))
     runs-on: ${{ vars.KSKILL_RUNNER_LINUX_SMALL || vars.KSKILL_RUNNER_LINUX || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
