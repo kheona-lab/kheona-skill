@@ -69,7 +69,8 @@ case "\$1 \$2" in
   "api repos/o/app") echo '{}' ;;
   "issue comment"|"issue close") : ;;
   "pr view") cat "$T/pr.json" 2>/dev/null || exit 1 ;;
-  "api repos/o/app/actions/jobs/77/logs") printf '2026-12-05T00:00:00.0000000Z expected 2, got 3\n' ;;
+  "api repos/o/app/actions/jobs/77/logs") exit 1 ;; # a recent gh, a log with colours
+  "api --allow-escape-sequences") printf '2026-12-05T00:00:00.0000000Z expected 2, got 3\n' ;;
   "label create") exit 1 ;;
   "issue edit") [ "\$3" = 16 ] && { echo 'HTTP 403: no access' >&2; exit 1; }; : ;;
   *) exit 1 ;;

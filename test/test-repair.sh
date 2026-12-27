@@ -12,7 +12,8 @@ absent() { if grep -qE -- "$3" <<<"$2"; then failed=$((failed+1)); echo "FAIL $1
 
 # ---- decide -----------------------------------------------------------------------------------------------------------
 out=$(S="$S" node --input-type=module <<'JS'
-const { decide, transient, tail } = await import(process.env.S);
+const { decide, transient } = await import(process.env.S);
+const { tail } = await import(process.env.S.replace('kskill-repair', 'kskill-job-log'));
 const run = (o) => ({ path: '.github/workflows/kskill-pr.yml', event: 'pull_request', conclusion: 'failure', head_sha: 'a', head_branch: 'x', head_repository: { full_name: 'o/r' }, ...o });
 const main = (o) => run({ path: '.github/workflows/kskill-main.yml', event: 'push', head_branch: 'main', ...o });
 const pr = (branch, o) => ({ n: 1, branch, head: 'a', author: 'app/bot', draft: false, ...o });
@@ -38,9 +39,11 @@ say('elsewhere', decide(run({ head_repository: { full_name: 'x/r' } }), pr('reno
 say('green', decide(main({ conclusion: 'success' }), null, st()));
 say('other', decide(main({ path: '.github/workflows/deploy.yml' }), null, st()));
 console.log('transient', transient('npm ERR! code ECONNRESET'), transient('expected 503 to equal 200'), transient('AssertionError'));
+console.log('cut', JSON.stringify(tail('why\n##[error]exit code 1\nPost job cleanup.')));
 console.log('tail', JSON.stringify(tail('2026-01-01T00:00:00.0000000Z \u001b[31mred\u001b[0m')));
 JS
 )
+check "a log ends at its last error, not at the clean-up" "$out" '^cut "why.n##.error.exit code 1"$'
 check "Renovate's PR: pushed to" "$out" '^renovate: push 1$'; check "... twice at most" "$out" '^third: none'
 check "a person on such a branch: only told" "$out" '^posing: comment 1$'; check "a person's PR: a comment" "$out" '^person: comment 1$'
 check "a draft: nothing" "$out" '^draft: none'; check "the same commit: nothing" "$out" '^again: none'; check "three comments at most" "$out" '^many: none'
@@ -116,6 +119,23 @@ COMMENTS="[{\"id\":3,\"user\":{\"login\":\"bot[bot]\"},\"body\":\"<!-- kskill-re
 publish comment null > /dev/null; check "... updated in place" "$(cat "$F/log")" 'PATCH repos/o/r/issues/comments/3'; check "... and counted" "$(cat "$F/body")" 'kskill-repair: 2 '
 COMMENTS='[]'
 
+# ---- collect: the log, coloured, from a recent gh (which refuses it unless asked) and an older one (which has no such option)
+mkdir -p "$T/bin2"; cat > "$T/bin2/gh" <<'GH'
+#!/usr/bin/env bash
+echo "gh $*" >> "$F/log"
+case "$*" in
+  *"/jobs/5/logs"*) case "$OLD$*" in "api repos"* | old*--allow*) echo "refused" >&2; exit 1 ;; esac; printf '2026-01-01T00:00:00.0000000Z \033[31mnpm ERR! ECONNRESET\033[0m\n' ;;
+  *"/runs/42/jobs"*) echo '{"jobs":[{"id":5,"name":"CI","conclusion":"failure","html_url":"u","steps":[]}]}' ;;
+  *"/runs/42"*) echo '{"id":42,"status":"completed","conclusion":"failure","run_attempt":'"$ATT"',"path":".github/workflows/kskill-main.yml","event":"push","name":"Main","html_url":"u","head_sha":"a","head_branch":"main","head_repository":{"full_name":"o/r"}}' ;;
+  *commits/main*) echo a ;; *"--jq .fork"*) echo false ;; *"--state merged"*) echo 0 ;; *"pr list"*) echo ;;
+esac
+GH
+chmod +x "$T/bin2/gh"
+collect() { : > "$F/log"; ATT=$1 PATH="$T/bin2:$PATH" OLD=${2:-} GH_REPO=o/r KSKILL_BOT='bot[bot]' DEFAULT_BRANCH=main KSKILL_REPAIR_INTERVAL=0 node "$S" collect --run 42 --out "$T/c" 2>&1; }
+out=$(collect 1); check "a network failure runs again" "$out" 'its failed jobs run again'; check "... for real" "$(cat "$F/log")" 'gh run rerun 42 -R o/r --failed'
+out=$(collect 2); check "... once: the second time it is investigated" "$out" 'pr, attempt 1'
+check "the log is read, colours removed" "$(jq -r '.failures[0].log' "$T/c/repair.json")" '^npm ERR! ECONNRESET$'
+out=$(collect 1 old); check "... by an older gh too" "$out" 'its failed jobs run again'
 # A crash in node must fail the step that runs it.
 check "both pipes keep node's exit code" "$(grep -c 'shell: bash   # pipefail' "$HERE/.github/workflows/kskill-inbox-repair.yml")" '^2$'
 # ---- wiring ----------------------------------------------------------------------------------------------------------
