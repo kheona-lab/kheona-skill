@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.28.1](https://github.com/kheona-lab/kheona-skill/compare/v2.28.0...v2.28.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **inbox:** a Python fix can be proven ([#212](https://github.com/kheona-lab/kheona-skill/issues/212)) ([ec17e7f](https://github.com/kheona-lab/kheona-skill/commit/ec17e7f65adabb8837198dffe1407d26e041c065))
+
 ## [2.28.0](https://github.com/kheona-lab/kheona-skill/compare/v2.27.2...v2.28.0) (2026-12-26)
 
 
