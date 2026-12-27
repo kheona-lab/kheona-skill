@@ -60,6 +60,7 @@ case "$1 $2" in
     if [ "$method" != GET ]; then echo "api $method $path" >> "$FAKE/log"; exit 0; fi
     case "$path" in
       */issues/*/comments) out comments.json ;;
+      */pulls/7/files) out pr-files.json ;;
       */contents/.kheona.json*) out kheona.json ;;
       */contents/.github/workflows/kskill-pr.yml\?ref=main) out caller-base.json ;;
       */contents/.github/workflows/kskill-pr.yml\?ref=*) out caller-head.json ;;
@@ -145,6 +146,7 @@ pr() { # pr <branch> [label] [author]: label y = automerge, any other value is t
   local labels=""; case "${2:-}" in "") ;; y) labels='{"name":"automerge"}' ;; *) labels="{\"name\":\"$2\"}" ;; esac
   put pr.json "{\"number\":7,\"author\":{\"login\":\"${3:-app/example-app}\"},\"headRefName\":\"$1\",\"headRefOid\":\"$HEAD\",\"baseRefName\":\"main\",\"isDraft\":false,\"isCrossRepository\":false,\"labels\":[$labels],\"state\":\"OPEN\"}"
   put files.json '{"files":[{"path":"package.json"}]}'
+  put pr-files.json '[{"filename":"src/a.ts"}]'
 }
 verdict() { # verdict <said> <sha> [user]
   put comments.json "[{\"user\":{\"login\":\"${3:-github-actions[bot]}\"},\"body\":\"<!-- kskill-claude-review -->\\n**Claude review**\\n\\n<!-- kskill-claude-review-verdict: $1 $2 -->\"}]"
@@ -174,7 +176,11 @@ reset; pr $M y
 check "a major, no review here: never on CI alone"                  "$(merge $M REVIEWED_HERE=false)" 'without a clean Claude review'
 D=doctor/repair-abc1234-42
 reset; pr $D y; verdict failed $HEAD
-check "a repair of main, review failed: never on CI alone"          "$(merge $D)" 'without a clean Claude review'
+check "a repair of main, review failed: never on CI alone"          "$(merge $D)" 'Claude review: failed'
+reset; pr $D y; verdict ok $HEAD
+check "... reviewed clean: merged"                                  "$(merge $D)" '^number=7$'
+put pr-files.json '[{"filename":"migrations/3.js"}]'
+check "... never a protected path, whoever pushed it"               "$(merge $D)" 'touches migrations/3.js'
 reset; pr $R y; put pr.json "$(jq -c '.labels += [{"name":"repaired"}]' "$FAKE/pr.json")"; verdict failed $HEAD
 check "a repaired update, review failed: never on CI alone"         "$(merge $R)" 'without a clean Claude review'
 reset; pr $R y

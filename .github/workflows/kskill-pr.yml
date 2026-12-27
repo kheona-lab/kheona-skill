@@ -751,7 +751,7 @@ jobs:
                 [ "$from" = "$to" ] || skip "kheona-skill v$from → v$to, a major: left for a person."
               fi
               # A major, or a PR Claude repaired: only on a clean review of this very commit, never on CI alone.
-              if [[ "$branch" == renovate/major-* || "$branch" == doctor/repair-* ]] || [ "$(labelled major)" = true ] || [ "$(labelled repaired)" = true ]; then
+              if [[ "$branch" == renovate/major-* ]] || [ "$(labelled major)" = true ] || [ "$(labelled repaired)" = true ]; then
                 { [ "$reviewed" = "$head" ] && [ "$said" = ok ]; } ||
                   skip "a major or repaired update without a clean Claude review of $head (${verdict:-none}): left for a person."
               fi
@@ -774,8 +774,8 @@ jobs:
               # Nothing that reaches production: no path with a `prod` segment (deploy targets, prod configuration).
               prod=$(gh pr view "$NUMBER" --json files --jq '[.files[].path | select(test("(^|[/._-])prod([/._-]|$)"; "i"))] | join(", ")')
               [ -z "$prod" ] || skip "touches $prod: left for a person."
-              # An automatic Sentry fix never changes what kskill-sentry-fix.mjs protects, whoever pushed to its branch.
-              if [[ "$branch" == fix/sentry-* ]]; then
+              # An automatic fix (Sentry, a repair) never changes what kskill-sentry-fix.mjs protects, whoever pushed to its branch.
+              if [[ "$branch" == fix/sentry-* || "$branch" == doctor/repair-* ]]; then
                 files=$(gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
                 kept=$(node "$KSKILL_HOME/.github/scripts/kskill-sentry-fix.mjs" paths <<<"$files") || skip "touches ${kept:-a protected path}: left for a person."
               fi
