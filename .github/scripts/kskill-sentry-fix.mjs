@@ -29,6 +29,10 @@ import { pathToFileURL } from 'node:url';
 export const MAX_FILES = 12;
 export const MAX_LINES = 600;
 export const ATTEMPT = /<!-- kskill-heal-attempt: (\d+) -->/;
+// The line of an issue that counts the fixes the checks refused, with the last reason: the collect step reads it back.
+export const REFUSED = /^A fix was proposed and refused by the checks \((\d+) of \d+\): (.*)$/m;
+// Who a `Waiting on:` line names when a person must act: the map's "Needs you" reads these words.
+export const PERSON = 'a person';
 const DEFERRED = 'sentry: fix deferred';
 const LABELS = {
   kheona: ['5319E7', 'Filed by the Kheona automation'],
@@ -83,7 +87,7 @@ export function judgePatch(file, repoDir) {
   if (!files.length) return { refused: 'an empty patch' };
   if (files.some((p) => p.startsWith('/') || p.split('/').some((s) => s === '..' || s.toLowerCase() === '.git'))) return { refused: 'a path outside the repository' };
   const kept = files.filter(protectedPath);
-  if (kept.length) return { refused: `touches ${kept.join(', ')}, which a person changes` };
+  if (kept.length) return { refused: `touches ${kept.join(', ')}, which a person changes`, person: true };
   if (files.length > MAX_FILES || lines > MAX_LINES) return { refused: `${files.length} files, ${lines} lines: over ${MAX_FILES} files or ${MAX_LINES} lines` };
   const tests = files.filter(isTest);
   if (!tests.length) return { refused: 'no test' };
@@ -115,7 +119,7 @@ export function planOf(sentry, proposal, dir, repoDir, maxPrs) {
       : (issue.known || []).filter((k) => !k.pr).map((k) => ({ url: k.url, repo: k.repo, n: k.n, state: k.state }))[0] || null;
     const bucket = ['real', 'noise', 'unverified'].includes(h.bucket) ? h.bucket : 'unverified';
     const e = { shortId: id, kind, bucket, url: issue.url || listed.url || null, users: issue.users ?? listed.users ?? 0, events: issue.events ?? listed.events ?? 0,
-      lastSeen: issue.lastSeen || null, release: issue.event?.release || listed.event?.release || null, ticket, pr: repair.get(id)?.pr || null,
+      lastSeen: issue.lastSeen || null, release: issue.event?.release || listed.event?.release || null, ticket, pr: repair.get(id)?.pr || null, refusedBefore: Number(queue.get(id)?.refused?.attempt || 0),
       attempt: (repair.get(id)?.attempt || 0) + 1, title: oneLine(clean(h.title, 200), 120) || oneLine(clean(issue.title, 200), 120) || id,
       body: clean(h.body), why: oneLine(clean(h.why, 400), 200), waitingOn: h.waitingOn ? oneLine(clean(h.waitingOn, 400), 160).replace(/[()]/g, '') : null,
       quiet: /^(\d{1,2}) (releases|days)$/.test(h.quiet || '') ? h.quiet : null, deferFix: h.deferFix === true,
@@ -127,7 +131,7 @@ export function planOf(sentry, proposal, dir, repoDir, maxPrs) {
       if (!/^[a-z0-9][a-z0-9-]{1,48}$/.test(slug)) v = { refused: 'a slug that is not lower-case words and dashes' };
       else if (prs >= maxPrs) v = { refused: `past this run's ${maxPrs} fixes`, later: true };
       else v = judgePatch(join(dir, 'fixes', `${slug}.patch`), repoDir);
-      if (v.refused) { e.fixRefused = v.refused; e.deferFix ||= !!v.later; } else {
+      if (v.refused) { e.fixRefused = v.refused; e.fixLater = !!v.later; e.fixPerson = !!v.person; e.deferFix ||= !!v.later; } else {
         prs += 1;
         const title = oneLine(clean(h.fix.title, 200), 100);
         e.fix = { slug, title: /^fix(\([A-Za-z0-9._/-]+\))?: \S/.test(title) ? title : `fix: ${title.replace(/^[a-z]+(\([^)]*\))?!?:\s*/, '') || slug}`, body: clean(h.fix.body, 4000), ...v };
@@ -203,7 +207,6 @@ function prove() {
 const gh = (args, input) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['pipe', 'pipe', 'pipe'], input: input ?? '' }).trim();
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const sentryLine = (e) => `Sentry: [${e.shortId}](${e.url}) — ${e.users} users / ${e.events} events, last seen ${(e.lastSeen || '?').slice(0, 10)}, ${oneLine(e.release, 80) || 'no release'}.`;
-const PERSON = 'Guillaume';   // the name the map's "Needs you" reads on a `Waiting on:` line
 
 // The body of a GitHub issue: the lines the collect step reads (Sentry's, `Waiting on:`) are written here, never by
 // Claude.
@@ -231,6 +234,7 @@ function publish() {
   // The plan again, from Claude's files, here: the one of the job before ran beside the repository's code.
   const plan = proposal ? planOf(sentry, proposal, dir, root, Number(process.env.MAX_PRS || 3)) : null;
   const done = { handled: [], deferred: plan?.deferred || [], refused: plan?.refused || [] };
+  const max = Number(process.env.MAX_ATTEMPTS || 3);
   const save = () => writeFileSync(join(dir, 'triage.json'), JSON.stringify(done, null, 2));
   if (!plan) { console.log('No proposal: nothing published.'); return; }
   const branch0 = git(root, 'rev-parse', 'HEAD');
@@ -277,7 +281,14 @@ function publish() {
     try {
       if (e.fix && proof[e.fix.slug]?.ok !== true) { e.fixRefused = proof[e.fix.slug]?.why || 'not proven'; e.fix = null; }
       if (e.fixRefused) rec.fixRefused = e.fixRefused;
-      const notTried = e.fixRefused ? `\n\nA fix was proposed and refused by the checks: ${clean(e.fixRefused, 400)}.` : '';
+      // A refused fix is tried again by the next runs, which read why, `max` times in all; then, or at once when the fix
+      // is a person's to make, the issue waits on a person. One there was no room for is not a refusal.
+      const counted = !!e.fixRefused && !e.fixLater && e.kind !== 'repair';
+      const tries = e.refusedBefore + 1;
+      const retry = counted && !e.fixPerson && tries < max && (!e.ticket || e.ticket.repo === repo);
+      if (counted) e.deferFix = retry;
+      const refusal = counted ? `A fix was proposed and refused by the checks (${tries} of ${max}): ${oneLine(clean(e.fixRefused, 400), 400)}` : '';
+      const notTried = refusal ? `\n\n${refusal}` : e.fixRefused ? `\n\nA fix was proposed and not opened: ${oneLine(clean(e.fixRefused, 400), 400)}` : '';
       let shared = isShared(e);
       if (shared) {
         const patch = e.fix ? readFileSync(join(dir, 'fixes', `${e.fix.slug}.patch`), 'utf8') : '';
@@ -294,7 +305,7 @@ function publish() {
       const hasFix = !!e.fix;
       if (e.kind === 'new' || (e.kind === 'regressed' && !e.ticket)) {
         const b = issueBody(shared && !hasFix ? { ...e, deferFix: true } : e, hasFix);
-        const names = ['kheona', 'bug', ...(e.bucket === 'noise' ? ['sentry-noise'] : []), ...(b.waits ? ['waiting'] : []), ...(e.deferFix && !hasFix && e.bucket === 'real' ? [DEFERRED] : [])];
+        const names = ['kheona', 'bug', ...(e.bucket === 'noise' ? ['sentry-noise'] : []), ...(b.waits ? ['waiting'] : []), ...(e.deferFix && !hasFix && (retry || e.bucket === 'real') ? [DEFERRED] : [])];
         rec.issue = create(repo, e.title, `${b.body}${theirs ? `\n\nTracked where the code is shared: ${theirs.url}` : ''}${notTried}`, names);
         rec.op = 'created';
         ref = `#${rec.issue.split('/').pop()}`;
@@ -305,17 +316,28 @@ function publish() {
         if (e.kind === 'regressed') { gh(['issue', 'reopen', n, '-R', where]); rec.op = 'reopened'; } else rec.op = e.kind === 'recurring' ? 'investigated' : 'updated';
         const line = where === repo ? `${sentryLine(e)}\n\n` : '';
         if (e.kind !== 'fix' || !hasFix) gh(['issue', 'comment', n, '-R', where, '--body-file', '-'], `${line}${e.body || e.why || 'Looked at again.'}${notTried}`);
+        // Out of the queue with no fix: refused for good, or Claude found none.
+        const stuck = !hasFix && !e.deferFix && (counted || e.kind === 'fix');
         if (where === repo) {
           // The recorded counts move, so the next run looks again only if the error grows.
           const now = gh(['issue', 'view', n, '-R', where, '--json', 'body', '--jq', '.body']);
-          const next = now.split('\n').map((l) => (/^\s*Sentry: \[/.test(l) ? sentryLine(e) : l)).filter((l, i) => !(hasFix && i === 0 && /^\s*Waiting on:/i.test(l))).join('\n');
+          let next = now.split('\n').map((l) => (/^\s*Sentry: \[/.test(l) && l.includes(`[${e.shortId}]`) ? sentryLine(e) : l))
+            .filter((l, i) => !((hasFix || retry) && i === 0 && /^\s*Waiting on:/i.test(l)) && !(refusal && REFUSED.test(l))).join('\n');
+          if (refusal) next = `${next.trimEnd()}\n\n${refusal}`;
+          if (stuck && e.quiet) next = `${next.trimEnd()}\n\nWaiting on: no recurrence in ${e.quiet}, then close`;
+          else if (stuck && !/^\s*Waiting on:/i.test(next)) next = `Waiting on: ${PERSON} (${e.waitingOn || 'read the analysis below and decide'})\n${next}`;
           if (next !== now) gh(['issue', 'edit', n, '-R', where, '--body-file', '-'], next);
         }
-        const add = ['bug', ...(e.deferFix && !hasFix && e.kind !== 'repair' ? [DEFERRED] : [])];
+        const add = ['bug', ...(e.deferFix && !hasFix && e.kind !== 'repair' ? [DEFERRED] : []), ...(stuck && !e.quiet && where === repo ? ['waiting'] : [])];
         label(where, add);
         gh(['issue', 'edit', n, '-R', where, '--add-label', add.join(',')]);
         // One label at a time: gh refuses the whole edit when one is not on the repository.
-        for (const l of hasFix ? [DEFERRED, 'waiting'] : []) try { gh(['issue', 'edit', n, '-R', where, '--remove-label', l]); } catch { /* not there */ }
+        for (const l of hasFix ? [DEFERRED, 'waiting'] : retry ? ['waiting'] : stuck ? [DEFERRED] : []) try { gh(['issue', 'edit', n, '-R', where, '--remove-label', l]); } catch { /* not there */ }
+      }
+      // A repair that left no new version counts as one too: the collect step stops at `max` and asks a person.
+      if (e.kind === 'repair' && !hasFix) {
+        const now = gh(['pr', 'view', String(e.pr.n), '-R', repo, '--json', 'body', '--jq', '.body']);
+        gh(['pr', 'edit', String(e.pr.n), '-R', repo, '--body-file', '-'], `${now.replace(ATTEMPT, '').trimEnd()}\n\n<!-- kskill-heal-attempt: ${e.attempt} -->`);
       }
       if (hasFix) {
         if (shared) rec.pr = pushFix(e, sentry.parent, parentRef().sha, theirs.ref, false);

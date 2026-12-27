@@ -215,7 +215,8 @@ jobs:
             - `repair`: a fix of yours already open as a PR (`pr.branch`) that CI (`failed`: check and end of its log) or
               the review (`review`) stopped. Write it again, whole, answering what stopped it; the previous version is
               not in your checkout. If the objection shows the fix was wrong or not yours to make, no fix; say so in `body`.
-            - `fixQueue`: a real one whose issue is filed and whose fix had no room before.
+            - `fixQueue`: one whose issue is filed and whose fix had no room before, or was refused by the checks
+              (`refused`: how many times, and the last reason). Answer that reason; if you cannot, no fix.
             - `priority`: new, or `regressed` (it came back after its issue was closed: the earlier fix did not hold,
               find it in `git log`). By users affected.
             - `recurring`: filed UNVERIFIED and still firing (`before`: the events recorded then).

@@ -49,7 +49,7 @@ first() { printf 'Sentry: [%s](https://sentry.example/issues/%s/) — 1 users / 
 UNV=$'\n\n## Root cause\nUNVERIFIED. Framework frames only.'
 QUIET3=$'\n\nWaiting on: no recurrence in 3 releases, then close'
 DAYS7=$'\n\nWaiting on: no recurrence in 7 days, then close'
-WAIT=$'Waiting on: Guillaume (check the node)\n'
+WAIT=$'Waiting on: a person (check the node)\n'
 node -e '
 const [a1, a2, a3, a4, a5, a6, unv, q3, a7, a8, d7, w] = process.argv.slice(1);
 const i = (n, body, extra = {}) => ({ number: n, html_url: `https://github.example/o/app/issues/${n}`, state: "open", title: `t${n}`, body, labels: [], ...extra });
@@ -63,6 +63,7 @@ mkdir -p "$T/bin"
 cat > "$T/bin/gh" <<SH
 #!/usr/bin/env bash
 echo "\$*" >> "$T/gh.log"
+case "\$*" in *issues/comments*) cat "$T/comments.json" 2>/dev/null || exit 1; exit ;; esac
 case "\$1 \$2" in
   "api --paginate") cat "$T/issues.json" ;;
   "api repos/o/app") echo '{}' ;;
@@ -133,7 +134,24 @@ pr app/app 2 SUCCESS blocking; check "repair: the review stopped it, with what i
 pr app/app 1 SUCCESS ok; check "repair: a PR that passes is left alone" "$(jq '.repair | length' sentry.json)" '^0$'
 pr app/app 1 FAILURE ok IN_PROGRESS; check "repair: not while checks run" "$(jq '.repair | length' sentry.json)" '^0$'
 pr someone 1 FAILURE ok; check "repair: never a person's PR" "$(jq '.repair | length' sentry.json)" '^0$'
-pr app/app 3 FAILURE ok; check "repair: after 3 versions a person is asked, once, on its issue" "$(jq '.repair | length' sentry.json) $(grep -c '^issue edit 14 -R o/app --add-label waiting --body Waiting on: Guillaume (finish or close' gh.log)" '^0 1$'
+pr app/app 3 FAILURE ok; check "repair: after 3 versions a person is asked, once, on its issue" "$(jq '.repair | length' sentry.json) $(grep -c '^issue edit 14 -R o/app --add-label waiting --body Waiting on: a person (finish or close' gh.log)" '^0 1$'
+
+# What names a Sentry issue: a `Sentry:` line in a comment too, from the automation or someone of the repository.
+says() { # <login> <association> <text>
+  jq -n --arg l "$1" --arg a "$2" --arg b "$3" '[[{issue_url: "https://api.example/repos/o/app/issues/40", user: {login: $l}, author_association: $a, body: $b}]]' > comments.json
+  jq '.[0] |= map(select(.number != 16)) + [{number: 40, html_url: "https://github.example/o/app/issues/40", state: "open", title: "filed under the wrong one", body: "", labels: []}]' issues.json > i2 && cp issues.json i1 && mv i2 issues.json
+  pr app/app 1 SUCCESS ok; mv i1 issues.json; rm comments.json; }
+new() { jq -r '[.priority[].shortId] | index("APP-6") != null' sentry.json; }
+says x NONE nothing; check "named nowhere: new" "$(new)" '^true$'
+says 'app[bot]' NONE $'Look:\n\nSentry: [APP-6](https://sentry.example/issues/6/) x'; check "named in the automation's comment: known" "$(new)" '^false$'
+says someone MEMBER 'Sentry: [APP-6](https://sentry.example/issues/6/)'; check "... or a member's" "$(new)" '^false$'
+check "... no comment text left in the file" "$(jq '[.issues[].known[]? | has("said") or has("text")] | any' sentry.json)" '^false$'
+says stranger NONE 'Sentry: [APP-6](https://sentry.example/issues/6/)'; check "a stranger's comment hides nothing" "$(new)" '^true$'
+says someone MEMBER 'Same family as APP-6'; check "a mention in passing hides nothing" "$(new)" '^true$'
+
+# A queued issue: the triage gets its event, and why its last fix was refused.
+jq '.[0] |= map(if .number == 14 then .labels = [{name: "sentry: fix deferred"}] | .body += "\n\nA fix was proposed and refused by the checks (2 of 3): no test" else . end)' issues.json > i2 && mv i2 issues.json
+pr app/app 1 SUCCESS ok; check "queued: its event, how many fixes were refused and why" "$(jq -c '.fixQueue[] | [.shortId, .refused.attempt, .refused.why]' sentry.json) $(jq -r '.issues[] | select(.shortId == "APP-5") | .event.release' sentry.json)" '^\["APP-5",2,"no test"\] app@1.4.0$'
 
 echo "sentry-triage: $pass passed, $failed failed"
 [ "$failed" = 0 ]

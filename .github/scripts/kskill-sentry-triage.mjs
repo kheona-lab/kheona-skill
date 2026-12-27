@@ -50,6 +50,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PERSON, REFUSED } from './kskill-sentry-fix.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = (name, dflt) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : dflt; };
@@ -139,13 +140,29 @@ function crumbData(data) {
 }
 
 const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
+// The `Sentry: [<shortId>](<url>)` lines of an issue's comments, by issue: an issue filed under the wrong Sentry issue
+// is often put right in a comment. Only that line counts, not a mention in passing, and only from this automation or
+// someone who works on the repository: in a public one, a stranger's comment must not hide an error.
+function commentLines(repo) {
+  const by = new Map();
+  const since = new Date(Date.now() - 180 * DAY).toISOString();
+  for (const c of JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/issues/comments?per_page=100&since=${since}`])).flat()) {
+    if (!['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c.author_association) && c.user?.login !== (process.env.KSKILL_BOT || 'none')) continue;
+    const lines = (c.body || '').split('\n').filter((l) => /^\s*Sentry: \[/.test(l));
+    const n = Number(String(c.issue_url || '').split('/').pop());
+    if (lines.length) by.set(n, [...(by.get(n) || []), ...lines]);
+  }
+  return by;
+}
 // Every issue and PR of a repository (state all): what names a Sentry issue already. null when unreadable.
 function githubTexts(repo) {
+  let said = new Map();
+  try { said = commentLines(repo); } catch { /* the titles and bodies still count */ }
   try {
     return JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/issues?state=all&per_page=100`])).flat()
       .map((i) => ({ n: i.number, url: i.html_url, state: i.state, closedAt: i.closed_at || null, reason: i.state_reason || null,
         labels: (i.labels || []).map((l) => (typeof l === 'string' ? l : l.name)), pr: !!i.pull_request,
-        merged: !!i.pull_request?.merged_at, text: `${i.title}\n${i.body || ''}` }));
+        merged: !!i.pull_request?.merged_at, text: `${i.title}\n${i.body || ''}`, said: i.pull_request ? '' : (said.get(i.number) || []).join('\n') }));
   } catch { return null; }
 }
 function parentOf(repo) {
@@ -173,7 +190,7 @@ async function collect() {
     status: 'collected', issues: [], priority: [], fixQueue: [], repair: [], reconciled: [], quiet: [], recurring: [], labelled: [] };
   const done = () => {
     // The GitHub texts served the matching; they stay out of the file Claude reads.
-    for (const i of out.issues) for (const k of i.known || []) delete k.text;
+    for (const i of out.issues) for (const k of i.known || []) { delete k.text; delete k.said; }
     writeFileSync(file, JSON.stringify(out, null, 2));
     const n = out.priority.length;
     const done2 = (op) => out.reconciled.filter((r) => r.op === op).length;
@@ -194,7 +211,7 @@ async function collect() {
   const sources = [repo, out.parent].filter(Boolean).map((x) => ({ repo: x, items: githubTexts(x) }));
   if (sources.some((g) => g.items === null)) out.warning = 'GitHub issues unreadable: every Sentry issue is listed as new';
   for (const i of list) {
-    const known = sources.flatMap((g) => (g.items || []).filter((t) => t.text.includes(i.shortId) || t.text.includes(`/issues/${i.id}/`) || (i.permalink && t.text.includes(i.permalink)))
+    const known = sources.flatMap((g) => (g.items || []).filter((t) => t.text.includes(i.shortId) || t.text.includes(`/issues/${i.id}/`) || (i.permalink && t.text.includes(i.permalink)) || t.said.includes(`[${i.shortId}]`))
       .map((t) => ({ repo: g.repo, n: t.n, url: t.url, state: t.state, closedAt: t.closedAt, reason: t.reason, labels: t.labels, pr: t.pr, merged: t.merged, text: t.text })));
     const issue = { id: i.id, shortId: i.shortId, url: i.permalink, title: i.title, culprit: i.culprit || null, level: i.level,
       substatus: i.substatus || null, users: Number(i.userCount || 0), events: Number(i.count || 0), firstSeen: i.firstSeen,
@@ -211,7 +228,12 @@ async function collect() {
       issue.event = await sentry(region, token, `organizations/${org}/issues/${i.id}/events/latest/`).then(trimEvent, (e) => ({ error: e.message }));
     } else if (closed) issue.follow = follow(tickets, known);
     const queued = tickets.find((k) => k.state === 'open' && (k.labels || []).includes(DEFERRED));
-    if (queued) out.fixQueue.push({ shortId: i.shortId, url: i.permalink, users: issue.users, events: issue.events, issue: queued.url, repo: queued.repo, n: queued.n });
+    if (queued) {
+      const m = (queued.text || '').match(REFUSED);
+      issue.event ||= await sentry(region, token, `organizations/${org}/issues/${i.id}/events/latest/`).then(trimEvent, (e) => ({ error: e.message }));
+      out.fixQueue.push({ shortId: i.shortId, url: i.permalink, users: issue.users, events: issue.events, issue: queued.url, repo: queued.repo, n: queued.n,
+        ...(m ? { refused: { attempt: Number(m[1]), why: m[2].slice(0, 400) } } : {}) });
+    }
     out.issues.push(issue);
   }
   // Sentry follows GitHub: each closed one updated once, with a comment naming what closed it.
@@ -291,7 +313,8 @@ async function recurring(out, region, token, org) {
     for (const k of (i.known || []).filter((x) => !x.pr && x.state === 'open' && !closedNow.has(x.url))) {
       const labels = k.labels || [];
       if (labels.includes('sentry-noise') || labels.includes(DEFERRED) || !UNVERIFIED.test(k.text || '')) continue;
-      const m = sentryLine(k.text || '').match(COUNTS);
+      const line = sentryLine(k.text || '');
+      const m = line.includes(`[${i.shortId}]`) && line.match(COUNTS);
       if (!m || i.events <= Number(m[2])) continue;
       found.push({ shortId: i.shortId, url: i.url, users: i.users, events: i.events, before: Number(m[2]), issue: k.url, repo: k.repo, n: k.n, id: i.id });
       break;
@@ -339,7 +362,7 @@ function repairs(out) {
         try {
           const body = (ticket.text || '').split('\n').slice(1).join('\n');
           gh(['issue', 'edit', String(ticket.n), '-R', out.repo, '--add-label', WAITING.name,
-            '--body', `Waiting on: Guillaume (finish or close ${k.url}: ${attempt} versions did not pass)\n${body}`]);
+            '--body', `Waiting on: ${PERSON} (finish or close ${k.url}: ${attempt} versions did not pass)\n${body}`]);
           out.labelled.push({ ...op, op: 'labelled' });
         } catch (e) { out.labelled.push({ ...op, op: 'failed', error: String(e.stderr || e.message).trim().split('\n')[0] }); }
         continue;
