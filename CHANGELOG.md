@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.29.3](https://github.com/kheona-lab/kheona-skill/compare/v2.29.2...v2.29.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **repair:** a Python repository's tools are plain commands for Claude ([#222](https://github.com/kheona-lab/kheona-skill/issues/222)) ([ed894c9](https://github.com/kheona-lab/kheona-skill/commit/ed894c99baaff568132280bc198d18e593278217))
+
 ## [2.29.2](https://github.com/kheona-lab/kheona-skill/compare/v2.29.1...v2.29.2) (2026-12-27)
 
 
