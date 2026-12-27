@@ -20,7 +20,7 @@ check "only the iOS check reads KSKILL_RUNNER_MACOS" \
 
 # The short jobs go to KSKILL_RUNNER_LINUX_SMALL, else where every Linux job goes; the ones that build or test never do.
 W="$HERE/.github/workflows"
-for j in pr:title pr:checks pr:review pr:dist-commit pr:merge ci:stack main:stack deploy:plan deploy:image deploy:custom deliver-flutter:config release-please:release \
+for j in pr:title pr:checks pr:review pr:dist-commit pr:merge ci:stack main:stack main:repair main:release pr:repair deploy:repair inbox-repair:collect inbox-repair:publish deploy:plan deploy:image deploy:custom deliver-flutter:config release-please:release \
   inbox-bump-lib:bump-lib-plan inbox-sync-upstream:sync-upstream inbox-mutation:mutation-setup inbox-refresh-flutter:refresh-flutter-plan sentry-triage:collect sentry-triage:publish guard:recheck renovate:plan ci-packages:plan ci-flutter:ios-plan; do
   check "small runner: $j" "$(y "$W/kskill-${j%%:*}.yml" "w['jobs']['${j##*:}']['runs-on']")" "KSKILL_RUNNER_LINUX_SMALL \\|\\| vars.KSKILL_RUNNER_LINUX \\|\\| 'ubuntu-26.04'"
 done

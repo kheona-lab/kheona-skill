@@ -60,6 +60,7 @@ case "$1 $2" in
     if [ "$method" != GET ]; then echo "api $method $path" >> "$FAKE/log"; exit 0; fi
     case "$path" in
       */issues/*/comments) out comments.json ;;
+      */pulls/7/files) out pr-files.json ;;
       */contents/.kheona.json*) out kheona.json ;;
       */contents/.github/workflows/kskill-pr.yml\?ref=main) out caller-base.json ;;
       */contents/.github/workflows/kskill-pr.yml\?ref=*) out caller-head.json ;;
@@ -145,6 +146,7 @@ pr() { # pr <branch> [label] [author]: label y = automerge, any other value is t
   local labels=""; case "${2:-}" in "") ;; y) labels='{"name":"automerge"}' ;; *) labels="{\"name\":\"$2\"}" ;; esac
   put pr.json "{\"number\":7,\"author\":{\"login\":\"${3:-app/example-app}\"},\"headRefName\":\"$1\",\"headRefOid\":\"$HEAD\",\"baseRefName\":\"main\",\"isDraft\":false,\"isCrossRepository\":false,\"labels\":[$labels],\"state\":\"OPEN\"}"
   put files.json '{"files":[{"path":"package.json"}]}'
+  put pr-files.json '[{"filename":"src/a.ts"}]'
 }
 verdict() { # verdict <said> <sha> [user]
   put comments.json "[{\"user\":{\"login\":\"${3:-github-actions[bot]}\"},\"body\":\"<!-- kskill-claude-review -->\\n**Claude review**\\n\\n<!-- kskill-claude-review-verdict: $1 $2 -->\"}]"
@@ -153,7 +155,7 @@ merge() { # merge <branch> [env...]: run the check in the run that tested $HEAD;
   shift
   (cd "$T" && : > "$T/output" && env PATH="$T/bin:$PATH" FAKE="$FAKE" GH_REPO=o/r GH_TOKEN=gha DEFAULT_BRANCH=main FORK=false \
     NUMBER=7 TESTED=$HEAD STAGING_ONLY=true DEPLOY_NOTE=x REVIEWED_HERE=true ROLE=project RP_MERGE=gate RP_GATE=kskill-pr.yml \
-    PHASE=established GITHUB_OUTPUT="$T/output" GITHUB_STEP_SUMMARY=/dev/null "$@" bash check.sh 2>&1; cat "$T/output")
+    KSKILL_HOME="$HERE" PHASE=established GITHUB_OUTPUT="$T/output" GITHUB_STEP_SUMMARY=/dev/null "$@" bash check.sh 2>&1; cat "$T/output")
 }
 R=renovate/npm-minor-patch
 reset; pr $R y; verdict blocking $HEAD
@@ -165,6 +167,22 @@ reset; pr $R y; verdict ok $HEAD
 check "renovate, ok at head: merged"                                "$(merge $R)" '^number=7$'
 reset; pr $R y; verdict failed $HEAD
 check "renovate, review failed at head: CI alone decides"           "$(merge $R)" '^number=7$'
+M=renovate/major-printing-6.x
+reset; pr $M y; verdict ok $HEAD
+check "a major, reviewed clean: merged"                             "$(merge $M)" '^number=7$'
+reset; pr $M y; verdict failed $HEAD
+check "a major, review failed: never on CI alone"                   "$(merge $M)" 'without a clean Claude review'
+reset; pr $M y
+check "a major, no review here: never on CI alone"                  "$(merge $M REVIEWED_HERE=false)" 'without a clean Claude review'
+D=doctor/repair-abc1234-42
+reset; pr $D y; verdict failed $HEAD
+check "a repair of main, review failed: never on CI alone"          "$(merge $D)" 'Claude review: failed'
+reset; pr $D y; verdict ok $HEAD
+check "... reviewed clean: merged"                                  "$(merge $D)" '^number=7$'
+put pr-files.json '[{"filename":"migrations/3.js"}]'
+check "... never a protected path, whoever pushed it"               "$(merge $D)" 'touches migrations/3.js'
+reset; pr $R y; put pr.json "$(jq -c '.labels += [{"name":"repaired"}]' "$FAKE/pr.json")"; verdict failed $HEAD
+check "a repaired update, review failed: never on CI alone"         "$(merge $R)" 'without a clean Claude review'
 reset; pr $R y
 check "renovate, no verdict at its head: not merged"                "$(merge $R)" 'no Claude review of'
 check "renovate, no review here: CI alone decides"                  "$(merge $R REVIEWED_HERE=false)" '^number=7$'

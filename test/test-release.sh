@@ -114,5 +114,32 @@ check "app: delivered on the tag" grep -q 'when the version tag is pushed' <<<"$
 check "app: native settings risk" grep -qE 'Native app settings.*Info.plist' <<<"$B"
 check "app: dart-define risk" grep -qE 'Environment variables newly read.*BETA' <<<"$B"
 
+# --- small: which release merges itself ---------------------------------------------------------------------
+run small; expect "small: an app's feature and native settings wait" 0 'more than fixes and updates: #21 \(feat\)'
+check "small: ... each reason on its line" grep -q 'Native app settings' <<<"$OUT"
+small() { new_repo "$1"; commit 'chore: init' .kheona.json "$NODE_CFG" package.json '{}' config/base.json '{"a":1}' src/a.ts 'x' .gitmodules ''; g tag v1.4.0; shift; commit "$@"; run small; }
+quiet() { [ "$CODE" = 0 ] && [ -z "$OUT" ]; }
+small s1 'fix(cart): empty cart (#2)' src/a.ts 'y'; commit 'fix(deps): update all non-major dependencies (#3)' package-lock.json '{}' Dockerfile 'FROM node:24.2'
+commit 'chore(ci): kheona-skill v2.29.0 (#4)' .github/workflows/kskill-pr.yml 'x'; run small
+check "small: fixes, updates, the image and the pipeline" quiet
+small s2 'feat(cart): vouchers (#5)' src/a.ts 'y';        expect "small: a feature waits" 0 '#5 \(feat\)'
+small s3 'fix!: new amounts (#6)' src/a.ts 'y';           expect "small: a breaking change waits" 0 'Breaking change'
+small s4 'fix: index (#7)' migrations/2.js 'y';           expect "small: a migration waits" 0 'Migrations'
+small s5 'fix: limit (#8)' config/base.json '{"b":1}';    expect "small: a configuration key waits" 0 'Configuration keys added'
+small s6 'fix: key (#9)' src/a.ts 'process.env.NEW_KEY';  expect "small: a new environment variable waits" 0 'NEW_KEY'
+small s7 'fix: cluster (#10)' k8s/a.yaml 'x';             expect "small: infrastructure waits" 0 'Image or infrastructure'
+small s8 'quick patch' src/a.ts 'y';                      expect "small: an unreadable commit waits" 0 '\(other\)'
+small s9 'fix: target (#11)' .kheona.json "${NODE_CFG/c1/c2}"; expect "small: another deploy target waits" 0 'where it deploys changed'
+small s10 'fix: key (#12)' .kheona.json "$(jq -c '.canary = true' <<<"$NODE_CFG")"; check "small: another .kheona.json key does not" quiet
+small s12 'feat(deps): payment screen (#13)' src/a.ts 'y';  expect "small: a feature written as deps waits" 0 '#13 \(feat\)'
+small s13 'feat: bump the limit (#14)' src/a.ts 'y';        expect "small: a feature that bumps something waits" 0 '#14 \(feat\)'
+small s14 'fix: limit (#15)' config/base.json '{"a":2}';    expect "small: a changed configuration value waits" 0 'config/base.json'
+small s15 'fix: x (#16)' src/a.ts 'process.env.NEW_KEY || process.env.OLD_KEY'; expect "small: every variable of a line is read" 0 'NEW_KEY.*OLD_KEY'
+small s16 'fix: x (#17)' src/a.ts 'const { K } = process.env;'; expect "small: destructured variables wait" 0 'destructured'
+small s17 'fix: x (#18)' eks/prod/x.yaml 'y';               expect "small: a cluster manifest waits" 0 'eks/prod/x.yaml'
+small s18 "$(printf 'fix: x (#19)\n\nRelease-As: 2.0.0')" src/a.ts 'y'; expect "small: a version chosen by hand waits" 0 'Release-As'
+small s19 'fix: x (#20)' src/a.py 'os.environ["AA_KEY"] + os.getenv("BB_KEY")'; expect "small: Python's too" 0 'AA_KEY.*BB_KEY'
+new_repo s11; commit 'fix: x' .kheona.json "$NODE_CFG"; run small; expect "small: the first release waits" 0 'first release'
+
 echo "release: $pass passed, $failn failed"
 [ "$failn" = 0 ]

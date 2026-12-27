@@ -10,6 +10,10 @@
 # Usage, from a full clone (fetch-depth 0, tags fetched): bash kskill-release.sh notes
 #   prints the section, or nothing where this repository releases nothing to production (a library, a template,
 #   workflows.cd.enabled or .prod false).
+#   bash kskill-release.sh small
+#   prints why this release waits for a person, one reason per line; nothing when it is small: fixes and dependency
+#   updates only, with no migration, configuration, environment variable, native setting or infrastructure change and no
+#   submodule moving to another major. Read by `workflows.releasePlease.merge: "small"`. An error exits non-zero: not small.
 # Env: KSKILL_MAIN (default origin/main), GITHUB_REPOSITORY, KSKILL_FORK (true in a fork).
 set -euo pipefail
 
@@ -49,13 +53,13 @@ stack() {
 }
 
 
-# One line per change: type, scope, breaking (!), description, PR number, short SHA, separated by $US. First-parent: a squash-merged
+# One line per change: type, scope, breaking (!), description, PR number, short SHA, the type as written, separated by $US. First-parent: a squash-merged
 # PR is one commit, a merge commit stands for its PR (its subject is then the PR title, from the body).
 changes() {
   local range=$1 sha subject body re='^([A-Za-z]+)(\(([^)]*)\))?(!)?:[[:space:]]*(.*)$' pr_re='^(.*[^[:space:]])[[:space:]]*\(#([0-9]+)\)$'
   local merge_re='^Merge pull request #([0-9]+) '
   git log --reverse --first-parent --format='%H%x09%s' "$range" | while IFS=$'\t' read -r sha subject; do
-    local type="" scope="" bang="" desc="$subject" pr=""
+    local type="" raw="" scope="" bang="" desc="$subject" pr=""
     if [[ $subject =~ $merge_re ]]; then
       pr=${BASH_REMATCH[1]}
       body=$(git log -1 --format=%b "$sha" | sed -n '/[^[:space:]]/{p;q;}')
@@ -64,10 +68,11 @@ changes() {
     if [[ $subject =~ $re ]]; then
       type=$(echo "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]'); scope=${BASH_REMATCH[3]}; bang=${BASH_REMATCH[4]}; desc=${BASH_REMATCH[5]}
     fi
+    raw=$type
     if [[ $desc =~ $pr_re ]]; then desc=${BASH_REMATCH[1]}; pr=${BASH_REMATCH[2]}; fi
     if [ -z "$bang" ] && git log -1 --format=%b "$sha" | grep -q '^BREAKING[ -]CHANGE'; then bang='!'; fi
     if [ "$scope" = deps ] || [ "$type" = deps ] || [[ $desc =~ ^[Bb]ump\  ]]; then type=deps; fi
-    printf '%s\n' "${type:-other}$US$scope$US$bang$US$desc$US$pr$US${sha:0:7}"
+    printf '%s\n' "${type:-other}$US$scope$US$bang$US$desc$US$pr$US${sha:0:7}$US${raw:-other}"
   done
 }
 
@@ -119,7 +124,9 @@ risks_markdown() {
   # Environment variables read by code that did not read them before.
   vars=$(git diff --no-renames "$BASE" "$MAIN" -- '*.ts' '*.js' '*.mjs' '*.cjs' '*.py' '*.dart' \
     | awk '/^\+[^+]/ { print "+" substr($0, 2) } /^-[^-]/ { print "-" substr($0, 2) }' \
-    | sed -nE 's/^([+-]).*(process\.env\.|process\.env\[["'\'']|os\.environ\[["'\'']|os\.environ\.get\(["'\'']|getenv\(["'\'']|fromEnvironment\(["'\''])([A-Za-z_][A-Za-z0-9_]*).*/\1\3/p' | sort -u)
+    | awk '{ s = substr($0, 1, 1); n = split(substr($0, 2), part, /process\.env/); for (i = 2; i <= n; i++) print s "process.env" part[i]
+             n = split(substr($0, 2), part, /(os\.environ|getenv\(|fromEnvironment\()/); r = substr($0, 2); for (i = 1; i < n; i++) { r = substr(r, length(part[i]) + 1); match(r, /^(os\.environ|getenv\(|fromEnvironment\()/); print s substr(r, 1, 200); r = substr(r, RLENGTH + 1) } }' \
+    | sed -nE 's/^([+-])(process\.env\.|process\.env\[["'\'']|os\.environ\[["'\'']|os\.environ\.get\(["'\'']|getenv\(["'\'']|fromEnvironment\(["'\''])([A-Za-z_][A-Za-z0-9_]*).*/\1\3/p' | sort -u)
   added=$(comm -23 <(grep '^+' <<<"$vars" | cut -c2- | sort -u) <(grep '^-' <<<"$vars" | cut -c2- | sort -u) | sed '/^$/d' | awk '{ printf "%s`%s`", (n++ ? ", " : ""), $0 }')
   [ -z "$added" ] || out "**Environment variables newly read**: $added. Set in production?"
   f=$(awk -F '\t' '$2 ~ /(^|\/)Info\.plist$|AndroidManifest\.xml$|\.entitlements$|^android\/app\/build\.gradle(\.kts)?$/ { printf "%s`%s`", (n++ ? ", " : ""), $2 }' <<<"$names")
@@ -152,7 +159,8 @@ submodule_tag() {
   esac
   [[ "${repo:-}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || return 0
   command -v gh > /dev/null || return 0
-  gh api --paginate "repos/$repo/tags?per_page=100" --jq ".[] | select(.commit.sha == \"$sha\") | .name" 2>/dev/null |
+  # A private library is read with the shared token (KSKILL_SHARED_TOKEN); the job's own reads its repository alone.
+  GH_TOKEN=${KSKILL_SHARED_TOKEN:-${GH_TOKEN:-}} gh api --paginate "repos/$repo/tags?per_page=100" --jq ".[] | select(.commit.sha == \"$sha\") | .name" 2>/dev/null |
     grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true
 }
 
@@ -199,7 +207,38 @@ notes() {
   echo '<!-- kskill-release-notes:end -->'
 }
 
+# Why a person merges this release: from the same changes and risks as the notes, whatever they do not know included.
+small() {
+  local reason held risks names
+  reason=$(skip_reason)
+  if [ -n "$reason" ]; then echo "$reason"; return 0; fi
+  BASE=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$MAIN" 2>/dev/null || true)
+  if [ -z "$BASE" ]; then echo "the first release"; return 0; fi
+  changes "$BASE..$MAIN" > "$WORK/changes"
+  # Any type as written but these (feat, one it cannot read): a person's, a `feat(deps)` too. A breaking change is one of the risks below.
+  held=$(awk -F "$US" '$7 !~ /^(fix|perf|deps|revert|refactor|chore|ci|build|docs|test|style)$/ { printf "%s%s (%s)", (n++ ? ", " : ""), ($5 != "" ? "#" $5 : $6), $7 }' "$WORK/changes")
+  [ -z "$held" ] || echo "more than fixes and updates: $held"
+  if [ "$(git show "$BASE:.kheona.json" 2>/dev/null | jq -cS '.workflows.cd' 2>/dev/null)" != "$(git show "$MAIN:.kheona.json" | jq -cS '.workflows.cd')" ]; then
+    echo "where it deploys changed (.kheona.json workflows.cd)"
+  fi
+  if git log --format=%B "$BASE..$MAIN" | grep -qi '^Release-As:'; then echo "a version chosen by hand (Release-As)"; fi
+  # Production's own values and the cluster's manifests: staging exercised neither.
+  names=$(git diff --name-only --no-renames "$BASE" "$MAIN" | grep -vE '^(\.github|docs|tests?)/' |
+    grep -E '^config/|(^|[/._-])[Pp]rod(uction)?([/._-]|$)|^(k8s|kubernetes|eks|helm|charts|kustomize|manifests|deploy|infra|terraform)/|\.tf$' | awk '{ printf "%s`%s`", (n++ ? ", " : ""), $0 }' || true)
+  [ -z "$names" ] || echo "configuration or infrastructure files changed: $names"
+  # Variables taken out of the environment as a whole: their names are not read above.
+  if git diff --no-renames "$BASE" "$MAIN" -- '*.ts' '*.js' '*.mjs' '*.cjs' | grep -qE '^\+.*\}[[:space:]]*=[[:space:]]*process\.env([^.[]|$)'; then echo "environment variables newly read (destructured)"; fi
+  # What staging has already exercised is no reason to wait: the image, the pipeline, the lockfiles, a submodule within
+  # its major.
+  risks=$(risks_markdown "$WORK/changes")
+  sed -nE -e '/^- \*\*(Pipeline|Dependencies)\*\*/d' \
+    -e '/^- \*\*Submodule\*\*/{/a major version|Versions unknown/!d;}' \
+    -e '/^- \*\*Image or infrastructure\*\*/{/`(k8s|kubernetes|helm|deploy|infra|terraform)\//!d;}' \
+    -e 's/^- //p' <<<"$risks"
+}
+
 case "${1:-}" in
   notes) notes ;;
-  *) echo "usage: kskill-release.sh notes" >&2; exit 64 ;;
+  small) small ;;
+  *) echo "usage: kskill-release.sh notes|small" >&2; exit 64 ;;
 esac

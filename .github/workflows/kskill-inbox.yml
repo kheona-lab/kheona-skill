@@ -1,8 +1,8 @@
 # This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# Trigger: a notice from another repository (lib's release, the parent's push) or a doctor dispatch
-# Purpose: one job per run: bump-lib, sync-upstream, sentry-triage, mutation, refresh-flutter, security-scan
-# Effect: opens PRs and issues (bump, sync, Sentry fixes, SDK refresh); never merges
+# Trigger: a notice from another repository (lib's release, the parent's push), a failed run, or a doctor dispatch
+# Purpose: one job per run: bump-lib, sync-upstream, sentry-triage, mutation, refresh-flutter, security-scan, repair
+# Effect: opens PRs and issues (bump, sync, Sentry fixes, SDK refresh, repairs); never merges
 # Everything a repository receives that is not a push or a PR, in one workflow: the
 # notices other repositories send (repository_dispatch) and the jobs the Kheona doctor dispatches on its schedule or as a
 # remedy (workflow_dispatch, input `job`; the doctor). A run starts one
@@ -22,6 +22,7 @@
 #                    .enabled is false)
 #   security-scan    dispatch, weekly, Flutter                                       kskill-security-flutter.yml (its PR
 #                                                                                    and push scan: a step of the Flutter CI)
+#   repair           dispatch, by a failed Kheona Skill · PR, · Main or · CD (input `run`)
 # Which jobs a repository needs is decided by scripts/kskill-repo-check.sh (its --json `jobs`), which the doctor's
 # scheduler and the map read; each job still checks its own preconditions. Each job is a file of its own,
 # kskill-inbox-<job>.yml (kskill-sentry-triage.yml), whose header documents it, its .kheona.json keys and its secrets;
@@ -35,6 +36,10 @@ on:
       job:
         description: The job to run
         type: string
+      run:
+        description: "repair: the failed run's id"
+        type: string
+        default: ''
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: false
@@ -92,3 +97,14 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/kskill-inbox-security-scan.yml
+
+  repair:
+    if: inputs.job == 'repair' && !github.event.repository.fork
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/kskill-inbox-repair.yml
+    with:
+      run: ${{ inputs.run }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
