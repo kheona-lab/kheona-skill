@@ -18,6 +18,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { jobLog, tail } from './kskill-job-log.mjs';
 import { clean, isTest, protectedPath } from './kskill-sentry-fix.mjs';
 
 export const MAX_PUSHES = 2;
@@ -36,12 +37,6 @@ const TRANSIENT = /lost communication with the server|The runner has received a 
 
 const oneLine = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 export const transient = (log) => TRANSIENT.test(log);
-
-// The end of a log, without its timestamps and colours.
-export function tail(log, lines = 250, chars = 20_000) {
-  return String(log).split('\n').map((l) => l.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /, '').replace(/\u001b\[[0-9;]*[A-Za-z]/g, ''))
-    .slice(-lines).join('\n').slice(-chars);
-}
 
 // What may be done about a failed run. Pure: `run` is GitHub's workflow run, `pr` the open PR of its branch or null,
 // `state` { fork, defaultBranch, head (of the default branch), bot, pushes, comments, said (sha), openRepair }.
@@ -141,7 +136,7 @@ function collect() {
     const jobs = JSON.parse(api(`repos/${repo}/actions/runs/${id}/jobs?filter=latest&per_page=100`)).jobs.filter((j) => j.conclusion === 'failure');
     for (const j of jobs.slice(0, 5)) {
       let log = '';
-      try { log = tail(gh(['api', `repos/${repo}/actions/jobs/${j.id}/logs`])); } catch { log = '(the log could not be read)'; }
+      try { log = tail(jobLog(repo, j.id)); } catch (e) { log = '(the log could not be read)'; console.log(`::warning::The log of "${oneLine(j.name, 80)}" could not be read (${oneLine(e.stderr || e.message, 120)}).`); }
       failures.push({ job: j.name, url: j.html_url, step: j.steps?.find((s) => s.conclusion === 'failure')?.name || null, log });
     }
     if (!failures.length) what = { mode: 'none', why: 'no failed job in the run' };

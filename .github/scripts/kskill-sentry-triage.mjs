@@ -50,6 +50,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { jobLog as readLog, tail } from './kskill-job-log.mjs';
 import { PERSON, REFUSED } from './kskill-sentry-fix.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -378,7 +379,7 @@ function repairs(out) {
 function jobLog(repo, url) {
   const id = String(url || '').match(/\/job\/(\d+)/)?.[1];
   if (!id) return null;
-  try { return gh(['api', `repos/${repo}/actions/jobs/${id}/logs`]).split('\n').map((l) => l.replace(/^\S+Z /, '')).slice(-80).join('\n').slice(-6000); } catch { return null; }
+  try { return tail(readLog(repo, id), 80, 6000).trimEnd(); } catch { return null; }
 }
 
 // Every open issue of this repository that names a Sentry issue gets the label `bug` if it lacks it, and `waiting` when
