@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.29.2](https://github.com/kheona-lab/kheona-skill/compare/v2.29.1...v2.29.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* a repair's comment never starts Claude, and a token request survives a hiccup ([#220](https://github.com/kheona-lab/kheona-skill/issues/220)) ([6101ca3](https://github.com/kheona-lab/kheona-skill/commit/6101ca3c156d2f9c8f4f9b02c4d6351d6fcd9a91))
+
 ## [2.29.1](https://github.com/kheona-lab/kheona-skill/compare/v2.29.0...v2.29.1) (2026-12-27)
 
 
