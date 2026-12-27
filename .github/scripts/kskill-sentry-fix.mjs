@@ -152,7 +152,8 @@ function check() {
   if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `fixes=${fixes.length}\n`, { flag: 'a' });
 }
 
-// The commands of a proof: `before` runs with the tests alone and must fail, every one of `after` must pass.
+// The commands of a proof: `before` runs with the tests alone and must fail (with the exit code `failed`, where the
+// runner tells a failed test from one that never ran), every one of `after` must pass.
 export function commandsOf(stack, gate, fix) {
   if (stack === 'node') {
     const lines = gate.split('\n').map((l) => l.match(/^([\w-]+): (npm run [\w:.-]+)$/)).filter(Boolean).map((m) => ({ check: m[1], argv: m[2].split(' ') }));
@@ -162,7 +163,12 @@ export function commandsOf(stack, gate, fix) {
   const tests = fix.tests.filter((t) => (stack === 'flutter' ? /_test\.dart$/ : /\.py$/).test(t));
   if (!tests.length) return null;
   if (stack === 'flutter') return { before: ['flutter', 'test', ...tests], after: [['flutter', 'test', ...tests], ['flutter', 'analyze']] };
-  if (stack === 'python') return { before: ['pipenv', 'run', 'pytest', '-q', ...tests], after: [['pipenv', 'run', 'pytest', '-q', ...tests]] };
+  if (stack === 'python') {
+    // `python -m` puts the repository's root on the path, as a run of the whole suite does; --no-cov, since a few files
+    // never reach the suite's coverage floor. pytest exits 1 when a test failed, anything else when none could run.
+    const argv = ['pipenv', 'run', 'python', '-m', 'pytest', '-q', '--no-cov', ...tests];
+    return { before: argv, after: [argv], failed: 1 };
+  }
   return null;
 }
 
@@ -184,7 +190,8 @@ function prove() {
     if (git('apply', ...only, patch).status !== 0) { say(false, 'its tests do not apply alone'); continue; }
     const before = run(c.before);
     if (git('apply', '-R', ...only, patch).status !== 0 || git('apply', patch).status !== 0) { say(false, 'the patch does not apply over its tests'); break; }
-    let why = before.error || before.signal ? `the tests did not finish without the fix (${before.signal || before.error.code})` : before.status === 0 ? 'its tests pass without the fix' : '';
+    let why = before.error || before.signal ? `the tests did not finish without the fix (${before.signal || before.error.code})` : before.status === 0 ? 'its tests pass without the fix'
+      : c.failed && before.status !== c.failed ? `its tests could not run without the fix (exit ${before.status})` : '';
     for (const a of why ? [] : c.after) if (run(a).status !== 0) { why = `\`${a.join(' ')}\` fails with the fix`; break; }
     say(!why, why || `its tests fail without the fix and pass with it (${c.before.join(' ')})`);
     if (git('apply', '-R', patch).status !== 0) { console.log('The checkout could not be restored: the next fixes wait for the next run.'); break; }

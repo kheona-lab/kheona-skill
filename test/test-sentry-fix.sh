@@ -90,7 +90,23 @@ check "the checkout is left as it was" "$(git -C "$R" status --porcelain)" '^$'
 printf 'lint: npm run bad\ntest: npm run test\n' > "$GATE"
 (cd "$R" && node "$FIX" prove --dir "$D" --stack node --gate "$GATE") > /dev/null 2>&1
 check "not proven: the gate fails with the fix" "$(jq -r '.good.why' "$D/proof.json")" 'npm run bad. fails'
-check "flutter and python prove their own tests" "$(node --input-type=module -e "import { commandsOf } from '$FIX'; const f = { tests: ['test/a_test.dart', 'test/x.png'] }; console.log(commandsOf('flutter', '', f).before.join(' '), '|', commandsOf('python', '', { tests: ['tests/test_a.py'] }).before.join(' '), '|', commandsOf('none', '', f))")" '^flutter test test/a_test.dart \| pipenv run pytest -q tests/test_a.py \| null$'
+check "flutter and python prove their own tests" "$(node --input-type=module -e "import { commandsOf } from '$FIX'; const f = { tests: ['test/a_test.dart', 'test/x.png'] }; console.log(commandsOf('flutter', '', f).before.join(' '), '|', commandsOf('python', '', { tests: ['tests/test_a.py'] }).before.join(' '), '|', commandsOf('none', '', f))")" '^flutter test test/a_test.dart \| pipenv run python -m pytest -q --no-cov tests/test_a.py \| null$'
+
+# Python: a stand-in for pipenv and pytest, which exits as pytest does (1: a test failed, 2: none could be collected).
+P="$T/py"; mkdir -p "$P/repo/app" "$P/repo/tests" "$P/d/fixes" "$P/bin"
+cat > "$P/bin/pipenv" <<'SH'
+#!/usr/bin/env bash
+case "$*" in "run python -m pytest -q --no-cov "*) ;; *) echo "FAIL Required test coverage not reached"; exit 1 ;; esac
+grep -q broken tests/*.py && exit 2
+if grep -q asserts tests/*.py && ! grep -q fixed app/a.py; then exit 1; fi
+SH
+chmod +x "$P/bin/pipenv"
+(cd "$P/repo" && git init -q && echo bug > app/a.py && echo ok > tests/test_a.py && git add -A && git -c user.name=t -c user.email=t@example.com commit -qm x
+ for k in asserts broken; do echo fixed > app/a.py; echo "$k" > tests/test_a.py; git diff > "$P/d/fixes/$k.patch"; git checkout -q .; done)
+jq -n '{entries: [("asserts", "broken") | {shortId: ., fix: {slug: ., tests: ["tests/test_a.py"]}}]}' > "$P/d/plan.json"
+(cd "$P/repo" && PATH="$P/bin:$PATH" node "$FIX" prove --dir "$P/d" --stack python) > /dev/null 2>&1
+check "python: a test that fails, then passes, is a proof" "$(jq -c '.asserts.ok' "$P/d/proof.json")" '^true$'
+check "python: tests that could not run prove nothing" "$(jq -r '.broken.why' "$P/d/proof.json")" 'could not run without the fix .exit 2.'
 
 # ---- publish ----
 mkdir -p "$T/bin"
