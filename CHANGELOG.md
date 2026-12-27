@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.29.1](https://github.com/kheona-lab/kheona-skill/compare/v2.29.0...v2.29.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* a repair and the Sentry triage read job logs again ([#218](https://github.com/kheona-lab/kheona-skill/issues/218)) ([a80824f](https://github.com/kheona-lab/kheona-skill/commit/a80824f44929746719513d9771a830cb97b4225f))
+
 ## [2.29.0](https://github.com/kheona-lab/kheona-skill/compare/v2.28.2...v2.29.0) (2026-12-27)
 
 
