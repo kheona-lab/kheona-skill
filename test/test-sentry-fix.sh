@@ -116,7 +116,8 @@ in=\$(cat); echo "\$*" >> "$T/gh.log"; [ -z "\$in" ] || printf '>>> %s\n%s\n<<<\
 case "\$1 \$2" in
   "issue create") n=\$(( \$(cat "$T/n" 2>/dev/null || echo 100) + 1 )); echo \$n > "$T/n"; r=\$4; echo "https://github.example/\$r/issues/\$n" ;;
   "pr create") echo "https://github.example/pull/900" ;;
-  "issue view") printf 'Waiting on: Guillaume (x)\nSentry: [A-5](https://sentry.example/issues/A-5/) — 1 users / 1 events, last seen x, y.\n\nold' ;;
+  "pr view") printf 'Fixes #60.\n\n<!-- kskill-heal-attempt: 1 -->' ;;
+  "issue view") [ -f "$T/view" ] && cat "$T/view" || printf 'Waiting on: a person (x)\nSentry: [A-5](https://sentry.example/issues/A-5/) — 1 users / 1 events, last seen x, y.\n\nold' ;;
   "api repos/"*) echo main ;;
   "issue edit") case "\$*" in *--remove-label*) exit 1 ;; esac ;;
 esac
@@ -137,7 +138,7 @@ check "... pushed on its own branch, one commit over main" "$(git -C "$T/remote/
 check "... main untouched" "$(git -C "$T/remote/o/app.git" rev-parse main)" "^$HEAD0$"
 body=$(sent 'pr create')
 check "... the PR names its issue, then Sentry, its proof and its attempt" "$(head -2 <<<"$body" | tr '\n' ' ')$(tail -1 <<<"$body")" '^Fixes #[0-9]+. Sentry: \[A-1\]\(.*\) <!-- kskill-heal-attempt: 1 -->$'
-check "an unproven fix: the issue says why and waits on a person, no PR" "$(rec A-2 '"\(.pr) \(.fixRefused)"') $(grep -c '^issue create.*--label waiting' "$T/gh.log") $(grep -c 'refused by the checks: its tests pass without the fix' "$T/gh.log")" '^null its tests pass without the fix 1 1$'
+check "an unproven fix: the issue says why and is queued for the next run, no PR, nobody asked" "$(rec A-2 '"\(.pr) \(.fixRefused)"') $(grep -c '^issue create.*--label sentry: fix deferred' "$T/gh.log") $(grep -c '^issue create.*--label waiting' "$T/gh.log") $(grep -c 'refused by the checks (1 of 3): its tests pass without the fix' "$T/gh.log")" '^null its tests pass without the fix 1 0 1$'
 check "a regressed one is reopened, not filed again" "$(rec A-3 .op) $(grep -c '^issue reopen 30' "$T/gh.log")" '^reopened 1$'
 check "a recurring one: its counts brought up to date" "$(rec A-5 .op) $(sent 'issue edit 50' | grep -c '2 users / 9 events')" '^investigated 1$'
 check "a repair replaces its own PR's branch, marked ready" "$(rec A-6 .pr) $(git -C "$T/remote/o/app.git" log --format=%s main..fix/sentry-old) $(grep -c '^pr ready 61' "$T/gh.log") $(grep -c 'heal-attempt: 2' "$T/gh.log")" '^https://github.example/o/app/pull/61 fix\(half\): again 1 1$'
@@ -152,6 +153,25 @@ check "a repair whose branch moved since is refused" "$(rec A-6 '.error != null'
 # A forged proof does not carry a refused patch: publish judges the patch itself.
 echo '{"workflow":{"ok":true,"why":"proven"}}' > "$D/proof.json"; propose "$(entry A-1 real "$(fix workflow)")"; publish
 check "a proof does not open a protected path" "$(rec A-1 '"\(.pr) \(.fixRefused)"') $(git -C "$T/remote/o/app.git" branch --list 'fix/sentry-w*' | wc -l | tr -d ' ')" '^null touches .github/workflows/ci.yml.* 0$'
+
+check "... and a fix that is a person's to make asks one at once" "$(grep -c '^issue create.*--label waiting' "$T/gh.log") $(grep -c '^issue create.*--label sentry: fix deferred' "$T/gh.log") $(sent 'issue create' | head -1)" '^1 0 Waiting on: a person \('
+
+# A refused fix is tried again, a limited number of times; its issue keeps the count.
+echo '{"proves-nothing":{"ok":false,"why":"its tests pass without the fix"},"good":{"ok":true,"why":"proven"}}' > "$D/proof.json"
+S4='Sentry: [A-4](https://sentry.example/issues/A-4/) — 1 users / 1 events, last seen x, y.'
+queued() { # <attempts so far>
+  sentry null; jq --argjson n "$1" '.fixQueue[0].refused = {attempt: $n, why: "x"}' "$D/sentry.json" > "$T/s" && mv "$T/s" "$D/sentry.json"
+  printf '%s\n\nold\n\nA fix was proposed and refused by the checks (%s of 3): x' "$S4" "$1" > "$T/view"; }
+queued 1; propose "$(entry A-4 real "$(fix proves-nothing)")"; publish; body=$(sent 'issue edit 40')
+check "refused again: still queued, its count moved, one line" "$(grep -c '^issue edit 40 .*--add-label bug,sentry: fix deferred$' "$T/gh.log") $(grep -c 'by the checks (2 of 3): its tests' <<<"$body") $(grep -c 'refused by the checks' <<<"$body") $(grep -c '^Waiting on' <<<"$body")" '^1 1 1 0$'
+queued 2; propose "$(entry A-4 real "$(fix proves-nothing)")"; publish; body=$(sent 'issue edit 40')
+check "refused a third time: out of the queue, a person is asked" "$(head -1 <<<"$body") $(grep -c '(3 of 3)' <<<"$body") $(grep -c '^issue edit 40 .*--add-label bug,waiting$' "$T/gh.log") $(grep -c '^issue edit 40 .*--remove-label sentry: fix deferred$' "$T/gh.log")" '^Waiting on: a person \(.*\) 1 1 1$'
+queued 1; propose "$(entry A-4 real)"; publish
+check "queued, and no fix found: out of the queue, a person is asked" "$(sent 'issue edit 40' | head -1) $(grep -c '^issue edit 40 .*--remove-label sentry: fix deferred$' "$T/gh.log")" '^Waiting on: a person \(.*\) 1$'
+printf 'Sentry: [B-1](https://sentry.example/issues/B-1/) — 1 users / 1 events, last seen x, y.' > "$T/view"; propose "$(entry A-4 real "$(fix proves-nothing)")"; publish
+check "another Sentry issue's line is left as it is" "$(sent 'issue edit 40' | head -1)" '^Sentry: \[B-1\].* 1 users / 1 events'
+rm "$T/view"; sentry null; propose "$(entry A-6 real "$(fix proves-nothing)")"; publish
+check "a repair refused counts as a version too" "$(sent 'pr edit 61' | tail -1) $(sent 'pr edit 61' | grep -c heal-attempt)" '^<!-- kskill-heal-attempt: 2 --> 1$'
 
 # A fork: code identical in the parent is fixed there, naming nothing of this organisation.
 sentry '"up/app"'; echo '{"good":{"ok":true,"why":"proven"}}' > "$D/proof.json"
