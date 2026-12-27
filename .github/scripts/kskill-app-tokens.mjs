@@ -38,9 +38,19 @@ if (!broker || !idUrl) {
 }
 const self = process.argv.includes('--self');
 const api = (process.env.KSKILL_GITHUB_API || 'https://api.github.com').replace(/\/$/, '');
-const identity = (await (await fetch(`${idUrl}&audience=kskill-token-broker`, { headers: { authorization: `bearer ${idToken}` } })).json()).value;
+// A hiccup on the way (a timeout, a 5xx, 429) is asked again, 3 times in all; a refusal is final.
+const pause = Number(process.env.KSKILL_TOKEN_PAUSE ?? 3) * 1000;
+const request = async (url, init) => {
+  for (let i = 1; ; i += 1) {
+    const r = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) }).catch((e) => ({ ok: false, status: 599, error: e }));
+    if (r.ok || (r.status < 500 && r.status !== 429)) return r;
+    if (i === 3) { if (r.error) throw r.error; return r; }
+    await new Promise((done) => { setTimeout(done, i * pause); });
+  }
+};
+const identity = (await (await request(`${idUrl}&audience=kskill-token-broker`, { headers: { authorization: `bearer ${idToken}` } })).json()).value;
 const ask = async (path, body) => {
-  const r = await fetch(`${broker.replace(/\/$/, '')}${path}`, {
+  const r = await request(`${broker.replace(/\/$/, '')}${path}`, {
     method: 'POST', headers: { authorization: `Bearer ${identity}`, 'content-type': 'application/json' }, body: JSON.stringify(body || {}),
   });
   if (!r.ok) {
@@ -56,7 +66,7 @@ if (self) {
   const owner = repository.split('/')[0].toLowerCase();
   if (!owner) { console.error('::error::GITHUB_REPOSITORY is not set.'); process.exit(1); }
   tokens[owner] = (await ask('/token')).token;
-  const info = await (await fetch(`${api}/repos/${repository}`, { headers: { authorization: `Bearer ${tokens[owner]}` } })).json();
+  const info = await (await request(`${api}/repos/${repository}`, { headers: { authorization: `Bearer ${tokens[owner]}` } })).json();
   const parent = info.parent?.full_name || '';
   const parentOwner = parent.split('/')[0].toLowerCase();
   if (parent && parentOwner !== owner) tokens[parentOwner] = (await ask('/token', { repository: parent })).token;
