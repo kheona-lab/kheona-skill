@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.29.0](https://github.com/kheona-lab/kheona-skill/compare/v2.28.2...v2.29.0) (2026-12-27)
+
+
+### Features
+
+* small releases, repairs and simple majors finish by themselves ([#216](https://github.com/kheona-lab/kheona-skill/issues/216)) ([99e6498](https://github.com/kheona-lab/kheona-skill/commit/99e649830d66607b6458a810308ad26bddf02be5))
+
 ## [2.28.2](https://github.com/kheona-lab/kheona-skill/compare/v2.28.1...v2.28.2) (2026-12-27)
 
 
