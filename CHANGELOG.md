@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.28.2](https://github.com/kheona-lab/kheona-skill/compare/v2.28.1...v2.28.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sentry-triage:** try a refused fix again, read comments, name nobody ([#214](https://github.com/kheona-lab/kheona-skill/issues/214)) ([d9ffe03](https://github.com/kheona-lab/kheona-skill/commit/d9ffe0367dcb7b38ac648a44af485a25f557b49d))
+
 ## [2.28.1](https://github.com/kheona-lab/kheona-skill/compare/v2.28.0...v2.28.1) (2026-12-27)
 
 
