@@ -155,7 +155,7 @@ merge() { # merge <branch> [env...]: run the check in the run that tested $HEAD;
   shift
   (cd "$T" && : > "$T/output" && env PATH="$T/bin:$PATH" FAKE="$FAKE" GH_REPO=o/r GH_TOKEN=gha DEFAULT_BRANCH=main FORK=false \
     NUMBER=7 TESTED=$HEAD STAGING_ONLY=true DEPLOY_NOTE=x REVIEWED_HERE=true ROLE=project RP_MERGE=gate RP_GATE=kskill-pr.yml \
-    PHASE=established GITHUB_OUTPUT="$T/output" GITHUB_STEP_SUMMARY=/dev/null "$@" bash check.sh 2>&1; cat "$T/output")
+    KSKILL_HOME="$HERE" PHASE=established GITHUB_OUTPUT="$T/output" GITHUB_STEP_SUMMARY=/dev/null "$@" bash check.sh 2>&1; cat "$T/output")
 }
 R=renovate/npm-minor-patch
 reset; pr $R y; verdict blocking $HEAD
