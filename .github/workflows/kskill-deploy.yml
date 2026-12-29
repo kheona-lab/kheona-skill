@@ -39,7 +39,9 @@
 #
 # Secrets: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (only without awsRoleArn); KSKILL_TOKEN_BROKER_URL (variable: the
 # gate's repository check, the private lib submodule, and recording the digest in the release); SLACK_WEBHOOK_URL
-# (optional).
+# (optional); SENTRY_AUTH_TOKEN (optional): given to the image build as the build secret of that name, never a build
+# argument, for a Dockerfile that uploads its source maps (`RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN`). A Dockerfile
+# that does not mount it never sees it, and nothing of it stays in the image.
 #
 # .kheona.json `workflows.cd` (a missing key means the default):
 #   target              string   "eks"  "eks", or "custom": the repository's own workflow deploys (above)
@@ -88,6 +90,8 @@ on:
       AWS_SECRET_ACCESS_KEY:
         required: false
       SLACK_WEBHOOK_URL:
+        required: false
+      SENTRY_AUTH_TOKEN:
         required: false
     outputs:
       deploy:
@@ -503,6 +507,7 @@ jobs:
           image-digest: ${{ needs.image.outputs.digest }}
           version: ${{ needs.plan.outputs.version }}
           app-version: ${{ needs.plan.outputs.app-version }}
+          sentry-auth-token: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
       # The App token, contents write on this repository only: the job's own token only reads.
       - name: Mint the App token

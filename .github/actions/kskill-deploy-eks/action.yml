@@ -69,6 +69,10 @@ inputs:
     description: When set, APP_VERSION on every deployment and cron job (the version the service reports).
     required: false
     default: ''
+  sentry-auth-token:
+    description: When set, the build secret SENTRY_AUTH_TOKEN, for a Dockerfile that uploads its source maps (from a secret).
+    required: false
+    default: ''
 
 outputs:
   digest:
@@ -239,6 +243,8 @@ runs:
         # GIT_SHA, the commit the image was built from, reported by the service (e.g. /healthcheck `commit`),
         # then the environment's own build arguments (.kheona.json workflows.cd.<env>.buildArgs).
         build-args: ${{ steps.build.outputs.args }}
+        # Mounted only by a RUN that asks for it, and never written to a layer. Empty: no secret at all.
+        secrets: ${{ inputs.sentry-auth-token != '' && format('SENTRY_AUTH_TOKEN={0}', inputs.sentry-auth-token) || '' }}
         # Layers cached in the Actions cache, per platform and repository: an unchanged
         # dependency layer is not rebuilt. A cache that cannot be written never fails the deploy.
         cache-from: type=gha,scope=${{ steps.cache.outputs.scope }}
