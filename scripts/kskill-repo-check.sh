@@ -235,7 +235,10 @@ if [ -z "$(cfg .workflows.ci.skip.gitCrypt)" ] && git rev-parse --is-inside-work
       [ "$attr" = git-crypt ] || why+=("(a) no .gitattributes rule gives it filter=git-crypt (git check-attr filter: $attr)")
       # (b) the stored bytes: git-crypt's 10-byte header. An empty blob (git add -N) holds nothing to leak.
       blob=$(git ls-files -s -- "$f" | awk 'NR == 1 { print $2 }')
-      if [ -n "$blob" ] && [ "$blob" != "$EMPTY_BLOB" ]; then
+      # A blob a blob-less clone could not fetch is unread, not plaintext: a warning, never "rotate them".
+      if [ -n "$blob" ] && [ "$blob" != "$EMPTY_BLOB" ] && ! git cat-file -e "$blob" 2>/dev/null; then
+        warn "$f" "its stored bytes could not be read (a blob-less clone that could not fetch them): encryption not checked"
+      elif [ -n "$blob" ] && [ "$blob" != "$EMPTY_BLOB" ]; then
         hdr=$(git cat-file blob "$blob" 2>/dev/null | head -c 10 | od -An -tx1 | tr -d ' \n')
         [ "$hdr" = 00474954435259505400 ] || why+=("(b) committed in plaintext (no \\0GITCRYPT\\0 header): its values are in the history, rotate them")
       fi
