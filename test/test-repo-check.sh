@@ -85,4 +85,16 @@ echo '{"extends":["github>owner/kheona-skill//renovate/default"],"constraints":{
 check "... another version fails" "$(fl)" 'found: 3\.47\.8'
 echo '{"extends":["github>owner/kheona-skill//renovate/default"],"constraints":{"flutter":"3.47.9"}}' > renovate.json; git add -A
 check "... the pinned version passes" "$(fl)" '^$'
+# git-crypt (check 8): a plaintext secret file fails; one a blob-less clone cannot fetch is a warning, not plaintext.
+G=$T/g; mkdir -p "$G/.git-crypt"; git -C "$G" init -q; cd "$G" || exit 1
+echo '*.secret filter=git-crypt diff=git-crypt' > .gitattributes; echo k > .git-crypt/key
+printf '\0GITCRYPT\0abc' > enc.secret; echo 'TOKEN=x' > plain.secret; git add -A
+git -c user.name=t -c user.email=t@t commit -qm init; git config uploadpack.allowFilter true
+gcr() { bash "$K" --json . "$HERE" | jq -c "$1"; }
+check "git-crypt: a plaintext secret file fails, an encrypted one passes" "$(gcr '[.gitCrypt[] | .path + " " + (.message | test("plaintext") | tostring)]')" '^\["plain.secret true"\]$'
+git clone -q --filter=blob:none --no-checkout "file://$G" "$T/g2" 2>/dev/null; cd "$T/g2" || exit 1
+git reset -q; git cat-file -e HEAD:.gitattributes; git remote set-url origin "file://$T/none"; export GIT_NO_LAZY_FETCH=1
+check "... a blob the clone cannot fetch is a warning, not plaintext" \
+  "$(gcr '[([.gitCrypt[].path] | join(",")), ([.warnings[] | select(.message | test("could not be read")) | .file] | sort | join(","))]')" '^\["",".*enc.secret,plain.secret"\]$'
+unset GIT_NO_LAZY_FETCH
 echo "$pass passed, $failed failed"; [ "$failed" = 0 ]
