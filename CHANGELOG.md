@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.30.1](https://github.com/kheona-lab/kheona-skill/compare/v2.30.0...v2.30.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **guard:** the fork re-check clears the clone its last run left on the runner ([#228](https://github.com/kheona-lab/kheona-skill/issues/228)) ([4bc76e7](https://github.com/kheona-lab/kheona-skill/commit/4bc76e70204ac833c33388899ff21e940d02613e))
+* **renovate:** a lockfile update keeps every platform's packages, and CI refuses one that does not ([#230](https://github.com/kheona-lab/kheona-skill/issues/230)) ([e7b07a2](https://github.com/kheona-lab/kheona-skill/commit/e7b07a2ab9a1ddbaf663abd25bc741eacbbc13a2))
+
 ## [2.30.0](https://github.com/kheona-lab/kheona-skill/compare/v2.29.3...v2.30.0) (2026-12-31)
 
 
