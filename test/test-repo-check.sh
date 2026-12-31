@@ -75,6 +75,24 @@ printf 'FROM alpine:3\n' > Dockerfile; echo '{"role":"library","workflows":{"loc
 out=$(nr); rc=$?
 check "... workflows.ci.skip.nonRoot: not checked" "$rc $(jq -c .nonRoot <<<"$out")" '^0 \[\]$'
 git rm -rq --cached Dockerfile .dockerignore services; rm -rf Dockerfile .dockerignore services
+# 12. A lockfile serves every platform: each optional package a locked package names is locked too.
+echo '{"role":"library","workflows":{"local":{"mine.yml":"our own","kskill-deliver.yml":"t"},"cd":{"enabled":false}}}' > .kheona.json
+mkdir -p sub; cat > sub/package-lock.json <<'JSON'
+{"lockfileVersion":3,"packages":{"":{"optionalDependencies":{"top":"1"}},"node_modules/top":{},
+ "node_modules/tool":{"optionalDependencies":{"@tool/linux-x64":"1","@tool/darwin-arm64":"1"}},
+ "node_modules/@tool/linux-x64":{},"node_modules/tool/node_modules/@tool/darwin-arm64":{},
+ "libs/one":{"optionalDependencies":{"near":"1","top":"1"}},"libs/one/node_modules/near":{},"node_modules/one":{"link":true},
+ "node_modules/bundled":{"inBundle":true,"optionalDependencies":{"never":"1"}}}}
+JSON
+git add -A; out=$(nr); rc=$?
+check "lockfile: every platform locked, hoisted, nested or beside a linked package: passes" "$rc $(jq -c .lockPlatforms <<<"$out")" '^0 \[\]$'
+jq 'del(.packages["node_modules/tool/node_modules/@tool/darwin-arm64"])' sub/package-lock.json > l && mv l sub/package-lock.json; git add -A
+out=$(nr); rc=$?
+check "... one platform's package not locked: fails, naming it" "$rc $(jq -c .lockPlatforms <<<"$out") $(jq -r '.errors[].message' <<<"$out")" '^1 \[\{"path":"sub/package-lock.json","missing":1\}\] .*@tool/darwin-arm64'
+echo '{"role":"library","workflows":{"local":{"mine.yml":"our own","kskill-deliver.yml":"t"},"cd":{"enabled":false},"ci":{"skip":{"lockPlatforms":"a test"}}}}' > .kheona.json; git add -A
+out=$(nr); rc=$?
+check "... workflows.ci.skip.lockPlatforms: not checked" "$rc $(jq -c .lockPlatforms <<<"$out")" '^0 \[\]$'
+git rm -rq --cached sub; rm -rf sub
 # Renovate's Flutter: renovate.json constraints.flutter equals the .fvmrc pin.
 F=$T/f; mkdir -p "$F"; git -C "$F" init -q; cd "$F" || exit 1
 printf 'name: x\nenvironment:\n  sdk: ^3.0.0\n' > pubspec.yaml; echo '{"flutter":"3.47.9"}' > .fvmrc

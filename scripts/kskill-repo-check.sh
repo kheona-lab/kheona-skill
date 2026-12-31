@@ -19,7 +19,9 @@
 #  10. delivery: where kskill-deliver.yml delivers, each enabled store lane's Fastfile and Appfile exist and the
 #      Fastfile defines the lane .kheona.json names (the store secrets are the setup command's: names only, GitHub's);
 #  11. every tracked Dockerfile's final stage runs as a non-root user (K5.10): a numeric `USER` other than 0, so
-#      Kubernetes `runAsNonRoot` can verify it; a user by name warns (off with `workflows.ci.skip.nonRoot` and a reason).
+#      Kubernetes `runAsNonRoot` can verify it; a user by name warns (off with `workflows.ci.skip.nonRoot` and a reason);
+#  12. every tracked package-lock.json holds the optional packages of every platform, not one machine's (off with
+#      `workflows.ci.skip.lockPlatforms` and a reason).
 # Exit 1 on any failure.
 # shellcheck disable=SC2016  # why: the single-quoted strings are jq programs; their $names are jq variables
 set -uo pipefail
@@ -374,12 +376,21 @@ if [ -z "$(cfg .workflows.ci.skip.nonRoot)" ]; then
   done < <(tracked | grep -E '(^|/)([^/]+\.)?Dockerfile(\.[^/]+)?$' | sort)
 fi
 
+# 12. A lockfile that names a platform's package without locking it installs nothing there (kskill-lock-platforms.mjs).
+if ! skipped lockPlatforms; then
+  while IFS=$'\t' read -r f n names; do
+    [ -n "$f" ] || continue
+    rec --arg p "$f" --argjson n "$n" '{kind: "lockplatforms", path: $p, missing: $n}'
+    fail "$f" "$n optional packages are named but not locked ($names, ...): it was rebuilt over an existing node_modules and serves one platform only; delete node_modules and package-lock.json, then \`npm install --package-lock-only\`"
+  done < <(tracked | grep -E '(^|/)package-lock\.json$' | sort | tr '\n' '\0' | xargs -0 node "$SKILL/scripts/kskill-lock-platforms.mjs")
+fi
+
 if [ "$JSON" = true ]; then
   jq -s --argjson ok "$([ "$FAIL" = 0 ] && echo true || echo false)" '
     def of($k): map(select(.kind == $k) | del(.kind));
     { ok: $ok, kheonaJson: (map(select(.kind == "kheona"))[0].state // "absent"),
       callers: of("callers"), undeclared: (of("undeclared") | map(.path)), pat: (of("pat") | map(.path)),
-      dsn: (of("dsn") | map(.path)), config: (of("config") | map(.path)), env: of("env"), gitCrypt: of("gitcrypt"), mongo: of("mongo"), nonRoot: of("nonroot"), delivery: of("delivery"), jobs: (of("job") | map(.job)),
+      dsn: (of("dsn") | map(.path)), config: (of("config") | map(.path)), env: of("env"), gitCrypt: of("gitcrypt"), mongo: of("mongo"), nonRoot: of("nonroot"), lockPlatforms: of("lockplatforms"), delivery: of("delivery"), jobs: (of("job") | map(.job)),
       errors: of("error"), warnings: of("warning") }' "$EVENTS"
 elif [ "$FAIL" = 0 ]; then
   echo "kheona-skill repository check: OK"

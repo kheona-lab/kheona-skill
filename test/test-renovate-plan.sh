@@ -31,6 +31,7 @@ check "the workflow hands them over without an artifact" "$(grep -c 'artifact@' 
 check "username" "$(jq -r .username "$T/out/renovate-owner.json" 2>/dev/null)" 'example-app[bot]'
 check "gitAuthor" "$(jq -r .gitAuthor "$T/out/renovate-owner.json" 2>/dev/null)" 'example-app[bot] <4242+example-app[bot]@users.noreply.github.com>'
 check "npm may fetch git dependencies (the shared configs, and lib's own reference to them)" "$(jq -c "[.npmrc, .npmrcMerge]" "$T/out/renovate-owner.json" 2>/dev/null)" '["allow-git=all\n",true]'
+check "npm writes the lockfile only: a leftover node_modules would cut the next one to one platform" "$(jq -c .npm "$T/out/renovate-owner.json" 2>/dev/null)" '{"skipInstalls":true}'
 check "repositories" "$(jq -c .repositories "$T/out/renovate-owner.json" 2>/dev/null)" '["owner/repo"]'
 check "dry run" "$(jq -r .dryRun "$T/out/renovate-owner.json" 2>/dev/null)" full
 # kheona-skill's PR writes the callers again: one command, allowed exactly, run once per branch.
