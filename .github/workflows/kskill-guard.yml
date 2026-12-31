@@ -48,6 +48,7 @@ jobs:
           KSKILL_GUARD_TERMS: ${{ secrets.KSKILL_GUARD_TERMS }}
           REPO: ${{ inputs.repository }}
         run: |
+          rm -rf "$RUNNER_TEMP/r"   # a self-hosted runner can still hold the previous run's clone
           git clone -q --filter=blob:none "https://github.com/$REPO.git" "$RUNNER_TEMP/r"
           gh pr list -R "$REPO" --state open --limit 200 --json number,headRefOid,baseRefOid,title,body,isCrossRepository \
             --jq '[.[] | select(.isCrossRepository)]' > "$RUNNER_TEMP/prs.json"
