@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.30.0](https://github.com/kheona-lab/kheona-skill/compare/v2.29.3...v2.30.0) (2026-12-31)
+
+
+### Features
+
+* **deploy:** the image build can upload its source maps to Sentry ([#227](https://github.com/kheona-lab/kheona-skill/issues/227)) ([63f0405](https://github.com/kheona-lab/kheona-skill/commit/63f0405c2066e0fca78021bb5b175c227d113e81))
+
+
+### Bug Fixes
+
+* **deps:** update ruby/setup-ruby action to v1.353.0 ([#224](https://github.com/kheona-lab/kheona-skill/issues/224)) ([40272be](https://github.com/kheona-lab/kheona-skill/commit/40272bee23047277e109f9ef69d131b9c85c5a94))
+
 ## [2.29.3](https://github.com/kheona-lab/kheona-skill/compare/v2.29.2...v2.29.3) (2026-12-27)
 
 
