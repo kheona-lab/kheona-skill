@@ -20,7 +20,7 @@
 # (kskill-deploy.yml, kskill-deliver.yml). A passed run of this workflow is what that release checks on the commit
 # before it. Never runs from a pull request.
 # Variable: KSKILL_TOKEN_BROKER_URL (the token broker), and the deploy's (AWS_ACCESS_KEY_ID,
-# AWS_SECRET_ACCESS_KEY, SLACK_WEBHOOK_URL), all passed on. .kheona.json: the deploy's
+# AWS_SECRET_ACCESS_KEY, SLACK_WEBHOOK_URL, SENTRY_AUTH_TOKEN), all passed on. .kheona.json: the deploy's
 # `workflows.cd`, and `workflows.releasePlease.merge`.
 name: Kheona Skill · Main
 
@@ -32,6 +32,8 @@ on:
       AWS_SECRET_ACCESS_KEY:
         required: false
       SLACK_WEBHOOK_URL:
+        required: false
+      SENTRY_AUTH_TOKEN:
         required: false
     outputs:
       deploy:
@@ -115,6 +117,7 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
   # Failed: its cause is looked for now, not at the doctor's next run (kskill-inbox-repair.yml).
   repair:
