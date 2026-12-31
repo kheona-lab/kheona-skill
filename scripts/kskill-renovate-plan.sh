@@ -15,6 +15,10 @@
 #     that one command, exactly, and nothing else;
 #   - a kheona-skill release goes to each stack's canary first, then to the others: scripts/kskill-canary-rules.sh, over
 #     every repository even when REPOSITORIES narrows the run (the doctor dispatches it so);
+#   - npm writes the lockfile only (npm.skipInstalls), never node_modules. Unset, Renovate runs a full install where
+#     package.json has a file: dependency (a library submodule); its node_modules stays in the clone, and the next
+#     branch's lockfile, rebuilt over it, loses the optional packages of every other platform (reproduced with npm 12;
+#     from a clean clone the two ways lock the same packages);
 #   - the commits are the App's; DRY_RUN=full turns Renovate's dryRun on.
 # Usage: kskill-renovate-plan.sh <out-dir>
 # Env: KSKILL_APP_TOKENS (tokens.json of .github/scripts/kskill-app-tokens.mjs), REPOSITORIES (optional, space-separated),
@@ -101,6 +105,7 @@ for owner in $(printf '%s\n' "${repos[@]}" | cut -d/ -f1 | sort -fu); do
     cloneSubmodules: true,
     npmrc: "allow-git=all\n",
     npmrcMerge: true,
+    npm: { skipInstalls: true },
     allowedCommands: ["^" + ($regen | gsub("(?<c>[.*+?^${}()|\\[\\]\\\\/])"; "\\\(.c)")) + "$"],
     packageRules: ([{
       description: "kheona-skill'"'"'s PR: the callers written again by the version they now name (scripts/kskill-callers-regenerate.mjs).",
