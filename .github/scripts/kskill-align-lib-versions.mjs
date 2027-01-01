@@ -65,14 +65,12 @@ if (overrides.length > 0 || manifest.overrides !== undefined) {
 }
 
 // npm keeps a locked package an override now contradicts (`npm ls`: invalid) instead of resolving it again: lib
-// 4.4.6's mongodb 8 stayed at 7.10.1 in a project that gets mongodb only through lib. Every lock entry of a
-// top-level pin at another version is dropped, so the install below resolves it at the pinned one.
-const stale = Object.keys(lock).filter((path) => libPins.some(([name, version]) => path.endsWith(`node_modules/${name}`) && lock[path].version !== version));
-if (stale.length > 0) {
-  const lockfile = readJson('package-lock.json');
-  for (const path of stale) delete lockfile.packages[path];
-  writeFileSync('package-lock.json', `${JSON.stringify(lockfile, null, 2)}\n`);
-}
+// 4.4.6's mongodb 8 stayed at 7.10.1 in a project that gets mongodb only through lib. `npm update` on those names,
+// after the installs below, resolves them at the pinned version (deleting their lock entries instead left mongodb
+// only under lib's linked tree, out of reach of the project's own mongodb-memory-server).
+const stale = libPins
+  .filter(([name, version]) => Object.keys(lock).some((path) => path.endsWith(`node_modules/${name}`) && lock[path].version !== version))
+  .map(([name]) => name);
 
 const production = specsFor('dependencies');
 const development = specsFor('devDependencies');
@@ -80,4 +78,5 @@ const development = specsFor('devDependencies');
 if (production.length > 0) execFileSync('npm', ['install', '--save-exact', ...production], { stdio: 'inherit' });
 if (development.length > 0) execFileSync('npm', ['install', '--save-dev', '--save-exact', ...development], { stdio: 'inherit' });
 if (production.length === 0 && development.length === 0) execFileSync('npm', ['install'], { stdio: 'inherit' });
+if (stale.length > 0) execFileSync('npm', ['update', ...stale], { stdio: 'inherit' });
 console.log(`Aligned on lib: ${[...production, ...development].join(' ') || 'nothing declared here'}; pinned through overrides: ${[...transitive, ...transitiveDev].join(' ') || 'none'}`);
