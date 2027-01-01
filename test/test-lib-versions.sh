@@ -41,4 +41,13 @@ lock '{"express":"5.2.0","mongodb":"7.10.1","typescript":"6.0.3","knip":"6.50.0"
 out=$(cd "$T" && PATH="$T/bin:$PATH" node "$HERE/.github/scripts/kskill-align-lib-versions.mjs" 2>&1)
 check "the bump installs lib's runtime version" "$out" 'npm install --save-exact express@5\.3\.0'
 check "... the tool within its major, never typescript 7" "$out" $'npm install --save-dev --save-exact knip@6\\.57\\.0\n'
+# mongodb reaches the project only through lib: its override moves, and the lock entry it contradicts goes, else npm
+# keeps it (lib's mongodb 8 stayed at 7.10.1).
+echo '{"name":"lib","dependencies":{"express":"^5.0.0","mongodb":"^8.0.0"}}' > "$T/submodules/keel/package.json"
+lock '{"express":"5.3.0","mongodb":"8.0.0"}' > "$T/submodules/keel/package-lock.json"
+echo '{"name":"app","dependencies":{"express":"5.3.0"},"overrides":{"mongodb":"7.10.1"}}' > "$T/package.json"
+jq -n '{packages: {"node_modules/express": {version: "5.3.0"}, "node_modules/mongodb": {version: "7.10.1"}, "node_modules/x/node_modules/mongodb": {version: "7.10.1"}, "node_modules/x": {version: "1.0.0"}}}' > "$T/package-lock.json"
+(cd "$T" && PATH="$T/bin:$PATH" node "$HERE/.github/scripts/kskill-align-lib-versions.mjs" >/dev/null 2>&1)
+check "a transitive package's override follows lib" "$(jq -c .overrides "$T/package.json")" '^\{"mongodb":"8\.0\.0"\}$'
+check "... and its contradicted lock entries are dropped, the rest kept" "$(jq -c '.packages | keys' "$T/package-lock.json")" '^\["node_modules/express","node_modules/x"\]$'
 echo "lib-versions: $pass passed, $failed failed"; [ "$failed" = 0 ]

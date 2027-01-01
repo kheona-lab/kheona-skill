@@ -64,6 +64,16 @@ if (overrides.length > 0 || manifest.overrides !== undefined) {
   writeFileSync('package.json', `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+// npm keeps a locked package an override now contradicts (`npm ls`: invalid) instead of resolving it again: lib
+// 4.4.6's mongodb 8 stayed at 7.10.1 in a project that gets mongodb only through lib. Every lock entry of a
+// top-level pin at another version is dropped, so the install below resolves it at the pinned one.
+const stale = Object.keys(lock).filter((path) => libPins.some(([name, version]) => path.endsWith(`node_modules/${name}`) && lock[path].version !== version));
+if (stale.length > 0) {
+  const lockfile = readJson('package-lock.json');
+  for (const path of stale) delete lockfile.packages[path];
+  writeFileSync('package-lock.json', `${JSON.stringify(lockfile, null, 2)}\n`);
+}
+
 const production = specsFor('dependencies');
 const development = specsFor('devDependencies');
 
